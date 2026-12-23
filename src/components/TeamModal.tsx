@@ -25,6 +25,8 @@ export function TeamModal({ open, currentUserId, onClose, onUsersChanged, onCurr
 
   // Add user form state
   const [name, setName] = useState('');
+  const [username, setUsername] = useState('');
+  const [ohrid, setOhrid] = useState('');
   const [email, setEmail] = useState('');
   const [role, setRole] = useState<Role>('agent');
   const [team, setTeam] = useState('General');
@@ -39,12 +41,21 @@ export function TeamModal({ open, currentUserId, onClose, onUsersChanged, onCurr
   const [editingPwValue, setEditingPwValue] = useState('');
   const [savingPwId, setSavingPwId] = useState<string | null>(null);
   const [editingUserId, setEditingUserId] = useState<string | null>(null);
-  const [editDraft, setEditDraft] = useState<{ name: string; email: string; role: Role; team: string }>({
-    name: '', email: '', role: 'agent', team: 'General',
+  const [editDraft, setEditDraft] = useState<{
+    name: string;
+    username: string;
+    ohrid: string;
+    email: string;
+    role: Role;
+    team: string;
+  }>({
+    name: '', username: '', ohrid: '', email: '', role: 'agent', team: 'General',
   });
   const [savingUserId, setSavingUserId] = useState<string | null>(null);
   const [confirmDeleteId, setConfirmDeleteId] = useState<string | null>(null);
   const [deletingId, setDeletingId] = useState<string | null>(null);
+
+  const sanitizeUsername = (val: string) => val.toLowerCase().replace(/[^a-z]/g, '');
 
   useEffect(() => {
     if (!open) return;
@@ -80,10 +91,20 @@ export function TeamModal({ open, currentUserId, onClose, onUsersChanged, onCurr
     e.preventDefault();
     setError('');
     setSuccess('');
+    if (!/^[a-z]+$/.test(username)) {
+      setError('Username must contain only lowercase letters (a-z), no numbers or spaces.');
+      return;
+    }
+    if (!ohrid.trim()) {
+      setError('OHRID is required.');
+      return;
+    }
     setCreating(true);
     try {
       const { user } = await api.createUser({
         name: name.trim(),
+        username,
+        ohrid: ohrid.trim(),
         email: email.trim(),
         role,
         team: team.trim() || 'General',
@@ -91,6 +112,8 @@ export function TeamModal({ open, currentUserId, onClose, onUsersChanged, onCurr
       });
       setUsers((prev) => [...prev, user]);
       setName('');
+      setUsername('');
+      setOhrid('');
       setEmail('');
       setRole('agent');
       setTeam('General');
@@ -107,7 +130,14 @@ export function TeamModal({ open, currentUserId, onClose, onUsersChanged, onCurr
 
   function startEditUser(u: ManagedUser) {
     setEditingUserId(u.id);
-    setEditDraft({ name: u.name, email: u.email, role: u.role, team: u.team });
+    setEditDraft({
+      name: u.name,
+      username: u.username || '',
+      ohrid: u.ohrid || '',
+      email: u.email,
+      role: u.role,
+      team: u.team,
+    });
     setEditingPwId(null);
     setConfirmDeleteId(null);
     setError('');
@@ -118,11 +148,21 @@ export function TeamModal({ open, currentUserId, onClose, onUsersChanged, onCurr
       setError('Name and email cannot be empty.');
       return;
     }
+    if (!/^[a-z]+$/.test(editDraft.username)) {
+      setError('Username must contain only lowercase letters (a-z), no numbers or spaces.');
+      return;
+    }
+    if (!editDraft.ohrid.trim()) {
+      setError('OHRID cannot be empty.');
+      return;
+    }
     setError('');
     setSavingUserId(userId);
     try {
       const { user } = await api.updateUser(userId, {
         name: editDraft.name.trim(),
+        username: editDraft.username,
+        ohrid: editDraft.ohrid.trim(),
         email: editDraft.email.trim(),
         role: editDraft.role,
         team: editDraft.team.trim() || 'General',
@@ -130,7 +170,14 @@ export function TeamModal({ open, currentUserId, onClose, onUsersChanged, onCurr
       setUsers((prev) => prev.map((u) => (u.id === userId ? user : u)));
       setEditingUserId(null);
       if (userId === currentUserId) {
-        onCurrentUserUpdated({ id: user.id, name: user.name, email: user.email, role: user.role });
+        onCurrentUserUpdated({
+          id: user.id,
+          name: user.name,
+          username: user.username,
+          ohrid: user.ohrid,
+          email: user.email,
+          role: user.role,
+        });
       }
       flashSuccess(`Updated ${user.name}`);
       onUsersChanged();
@@ -224,7 +271,7 @@ export function TeamModal({ open, currentUserId, onClose, onUsersChanged, onCurr
               <UserPlus className="w-3.5 h-3.5" style={{ color: 'var(--accent-slate)' }} />
               Add New User
             </div>
-            <div className="grid grid-cols-1 md:grid-cols-5 gap-2.5">
+            <div className="grid grid-cols-1 md:grid-cols-4 gap-2.5">
               <input
                 type="text"
                 required
@@ -234,12 +281,34 @@ export function TeamModal({ open, currentUserId, onClose, onUsersChanged, onCurr
                 className="rounded-lg border px-2.5 py-1.5 text-xs outline-none focus:border-[#3b4a54]"
                 style={{ background: 'var(--bg-elevated)', borderColor: 'var(--border-strong)' }}
               />
+              <div>
+                <input
+                  type="text"
+                  required
+                  value={username}
+                  onChange={(e) => setUsername(sanitizeUsername(e.target.value))}
+                  placeholder="username (a-z only)"
+                  pattern="[a-z]+"
+                  title="Lowercase letters only, no numbers or spaces"
+                  className="w-full rounded-lg border px-2.5 py-1.5 text-xs font-mono outline-none focus:border-[#3b4a54]"
+                  style={{ background: 'var(--bg-elevated)', borderColor: 'var(--border-strong)' }}
+                />
+              </div>
+              <input
+                type="text"
+                required
+                value={ohrid}
+                onChange={(e) => setOhrid(e.target.value)}
+                placeholder="OHRID"
+                className="rounded-lg border px-2.5 py-1.5 text-xs font-mono outline-none focus:border-[#3b4a54]"
+                style={{ background: 'var(--bg-elevated)', borderColor: 'var(--border-strong)' }}
+              />
               <input
                 type="email"
                 required
                 value={email}
                 onChange={(e) => setEmail(e.target.value)}
-                placeholder="email@company.com"
+                placeholder="Email ID"
                 className="rounded-lg border px-2.5 py-1.5 text-xs outline-none focus:border-[#3b4a54]"
                 style={{ background: 'var(--bg-elevated)', borderColor: 'var(--border-strong)' }}
               />
@@ -261,7 +330,7 @@ export function TeamModal({ open, currentUserId, onClose, onUsersChanged, onCurr
                 className="rounded-lg border px-2.5 py-1.5 text-xs outline-none focus:border-[#3b4a54]"
                 style={{ background: 'var(--bg-elevated)', borderColor: 'var(--border-strong)' }}
               />
-              <div className="relative">
+              <div className="relative md:col-span-2">
                 <input
                   type={showNewPw ? 'text' : 'password'}
                   required
@@ -282,7 +351,10 @@ export function TeamModal({ open, currentUserId, onClose, onUsersChanged, onCurr
                 </button>
               </div>
             </div>
-            <div className="flex justify-end">
+            <div className="flex items-center justify-between gap-2">
+              <span className="text-[10px]" style={{ color: 'var(--text-muted)' }}>
+                Username accepts lowercase letters only (a–z, no numbers or spaces).
+              </span>
               <button
                 type="submit"
                 disabled={creating}
@@ -331,7 +403,7 @@ export function TeamModal({ open, currentUserId, onClose, onUsersChanged, onCurr
                     className="rounded-xl border p-3 space-y-2.5"
                     style={{ background: 'var(--bg-elevated)', borderColor: 'var(--border-strong)' }}
                   >
-                    <div className="grid grid-cols-1 md:grid-cols-4 gap-2">
+                    <div className="grid grid-cols-1 md:grid-cols-3 gap-2">
                       <input
                         type="text"
                         value={editDraft.name}
@@ -341,10 +413,28 @@ export function TeamModal({ open, currentUserId, onClose, onUsersChanged, onCurr
                         style={{ borderColor: 'var(--border-strong)', background: 'var(--bg-surface)' }}
                       />
                       <input
+                        type="text"
+                        value={editDraft.username}
+                        onChange={(e) => setEditDraft((d) => ({ ...d, username: sanitizeUsername(e.target.value) }))}
+                        placeholder="username (a-z only)"
+                        pattern="[a-z]+"
+                        title="Lowercase letters only, no numbers or spaces"
+                        className="rounded-lg border px-2.5 py-1.5 text-xs font-mono outline-none focus:border-[#3b4a54]"
+                        style={{ borderColor: 'var(--border-strong)', background: 'var(--bg-surface)' }}
+                      />
+                      <input
+                        type="text"
+                        value={editDraft.ohrid}
+                        onChange={(e) => setEditDraft((d) => ({ ...d, ohrid: e.target.value }))}
+                        placeholder="OHRID"
+                        className="rounded-lg border px-2.5 py-1.5 text-xs font-mono outline-none focus:border-[#3b4a54]"
+                        style={{ borderColor: 'var(--border-strong)', background: 'var(--bg-surface)' }}
+                      />
+                      <input
                         type="email"
                         value={editDraft.email}
                         onChange={(e) => setEditDraft((d) => ({ ...d, email: e.target.value }))}
-                        placeholder="Email"
+                        placeholder="Email ID"
                         className="rounded-lg border px-2.5 py-1.5 text-xs outline-none focus:border-[#3b4a54]"
                         style={{ borderColor: 'var(--border-strong)', background: 'var(--bg-surface)' }}
                       />
@@ -404,6 +494,7 @@ export function TeamModal({ open, currentUserId, onClose, onUsersChanged, onCurr
                   <div className="min-w-0 flex-1">
                     <div className="flex items-center gap-2 flex-wrap">
                       <span className="text-xs font-semibold">{u.name}</span>
+                      <span className="text-[11px] font-mono" style={{ color: 'var(--text-secondary)' }}>@{u.username}</span>
                       <span
                         className="text-[10px] font-medium px-2 py-0.5 rounded-full"
                         style={{ background: badge.bg, color: badge.color }}
@@ -411,6 +502,14 @@ export function TeamModal({ open, currentUserId, onClose, onUsersChanged, onCurr
                         {badge.label}
                       </span>
                       <span className="text-[10px]" style={{ color: 'var(--text-muted)' }}>{u.team}</span>
+                      {!u.ohrid && (
+                        <span
+                          className="text-[10px] font-medium px-1.5 py-0.5 rounded-full"
+                          style={{ background: 'var(--accent-sand-bg)', color: '#8a6d36' }}
+                        >
+                          OHRID missing
+                        </span>
+                      )}
                       {isSelf && (
                         <span
                           className="text-[10px] font-medium px-1.5 py-0.5 rounded border"
@@ -421,6 +520,7 @@ export function TeamModal({ open, currentUserId, onClose, onUsersChanged, onCurr
                       )}
                     </div>
                     <div className="text-[11px] mt-0.5 truncate" style={{ color: 'var(--text-secondary)' }}>
+                      {u.ohrid ? <span className="font-mono">OHRID: {u.ohrid} · </span> : null}
                       {u.email}
                     </div>
                   </div>

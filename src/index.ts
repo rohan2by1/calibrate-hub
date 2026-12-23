@@ -14,10 +14,14 @@ type Variables = {
     user: {
         id: string;
         name: string;
+        username?: string;
+        ohrid?: string;
         email: string;
         role: Role;
     };
 };
+
+const USERNAME_RE = /^[a-z]+$/;
 
 const app = new Hono<{ Bindings: Env; Variables: Variables }>();
 
@@ -60,30 +64,34 @@ async function requirePublisher(c: any, next: any) {
 // Health check
 app.get('/api/health', (c) => c.json({ status: 'ok' }));
 
-// Login (verifies email + password hash)
+// Login (supports email ID or lowercase username)
 // Note: For production, replace plain comparison with bcrypt/Web Crypto PBKDF2
 app.post('/api/auth/login', async (c) => {
-    const { email, password } = await c.req.json<{ email: string; password: string }>();
-    if (!email || !password) {
-        return c.json({ error: 'Email and password are required' }, 400);
+    const body = await c.req.json<{ email?: string; identifier?: string; password: string }>();
+    const identifier = (body.identifier || body.email || '').trim().toLowerCase();
+    const password = body.password || '';
+    if (!identifier || !password) {
+        return c.json({ error: 'Email/username and password are required' }, 400);
     }
 
     const sql = neon(c.env.DATABASE_URL);
     const rows = await sql`
-    SELECT id, name, email, role, password_hash
+    SELECT id, name, username, ohrid, email, role, password_hash
     FROM profiles
-    WHERE LOWER(email) = LOWER(${email.trim()})
+    WHERE LOWER(email) = ${identifier} OR username = ${identifier}
     LIMIT 1
   `;
 
     const user = rows[0];
     if (!user || user.password_hash !== password) {
-        return c.json({ error: 'Invalid email or password' }, 401);
+        return c.json({ error: 'Invalid email/username or password' }, 401);
     }
 
     const sessionUser = {
         id: user.id,
         name: user.name,
+        username: user.username,
+        ohrid: user.ohrid || '',
         email: user.email,
         role: user.role as Role,
         exp: Math.floor(Date.now() / 1000) + 60 * 60 * 24 * 7, // 7 days
@@ -103,16 +111,38 @@ app.post('/api/auth/login', async (c) => {
         user: {
             id: user.id,
             name: user.name,
+            username: user.username,
+            ohrid: user.ohrid || '',
             email: user.email,
             role: user.role,
         },
     });
 });
 
-// Get current logged-in user
-app.get('/api/auth/me', requireAuth, (c) => {
-    const user = c.get('user');
-    return c.json({ user: { id: user.id, name: user.name, email: user.email, role: user.role } });
+// Get current logged-in user (reads fresh profile fields from DB)
+app.get('/api/auth/me', requireAuth, async (c) => {
+    const session = c.get('user');
+    const sql = neon(c.env.DATABASE_URL);
+    const rows = await sql`
+    SELECT id, name, username, ohrid, email, role
+    FROM profiles
+    WHERE id = ${session.id}
+    LIMIT 1
+  `;
+    if (rows.length === 0) {
+        return c.json({ error: 'Account no longer exists' }, 401);
+    }
+    const u = rows[0];
+    return c.json({
+        user: {
+            id: u.id,
+            name: u.name,
+            username: u.username,
+            ohrid: u.ohrid || '',
+            email: u.email,
+            role: u.role,
+        },
+    });
 });
 
 // Logout
@@ -172,7 +202,7 @@ app.get('/api/updates', requireAuth, async (c) => {
 app.get('/api/agents', requireAuth, requirePublisher, async (c) => {
     const sql = neon(c.env.DATABASE_URL);
     const rows = await sql`
-    SELECT id, name, email, team
+    SELECT id, name, username, ohrid, email, team
     FROM profiles
     WHERE role = 'agent'
     ORDER BY name ASC
@@ -341,7 +371,7 @@ app.get('/api/updates/:id/acknowledgments', requireAuth, async (c) => {
 
     // QA & Manager view: scoped to assigned recipients, plus unassigned list for easy addition
     const acknowledged = await sql`
-    SELECT p.id, p.name, p.email, p.team, a.read_at
+    SELECT p.id, p.name, p.username, p.ohrid, p.email, p.team, a.read_at
     FROM update_recipients r
     JOIN profiles p ON p.id = r.user_id
     JOIN acknowledgments a ON a.update_id = r.update_id AND a.user_id = r.user_id
@@ -350,7 +380,7 @@ app.get('/api/updates/:id/acknowledgments', requireAuth, async (c) => {
   `;
 
     const pending = await sql`
-    SELECT p.id, p.name, p.email, p.team
+    SELECT p.id, p.name, p.username, p.ohrid, p.email, p.team
     FROM update_recipients r
     JOIN profiles p ON p.id = r.user_id
     WHERE r.update_id = ${updateId}
@@ -363,7 +393,7 @@ app.get('/api/updates/:id/acknowledgments', requireAuth, async (c) => {
   `;
 
     const unassigned = await sql`
-    SELECT p.id, p.name, p.email, p.team
+    SELECT p.id, p.name, p.username, p.ohrid, p.email, p.team
     FROM profiles p
     WHERE p.role = 'agent'
       AND NOT EXISTS (
@@ -435,7 +465,7 @@ app.delete('/api/updates/:id/acknowledgments/:userId', requireAuth, requireManag
 app.get('/api/users', requireAuth, requireManager, async (c) => {
     const sql = neon(c.env.DATABASE_URL);
     const rows = await sql`
-    SELECT id, name, email, role, team, password_hash AS password
+    SELECT id, name, username, ohrid, email, role, team, password_hash AS password
     FROM profiles
     ORDER BY
       CASE role WHEN 'manager' THEN 1 WHEN 'qa' THEN 2 ELSE 3 END,
@@ -449,6 +479,8 @@ app.get('/api/users', requireAuth, requireManager, async (c) => {
 app.post('/api/users', requireAuth, requireManager, async (c) => {
     const body = await c.req.json<{
         name: string;
+        username: string;
+        ohrid: string;
         email: string;
         role: Role;
         team?: string;
@@ -456,27 +488,39 @@ app.post('/api/users', requireAuth, requireManager, async (c) => {
     }>();
 
     const name = (body.name || '').trim();
+    const username = (body.username || '').trim();
+    const ohrid = (body.ohrid || '').trim();
     const email = (body.email || '').trim().toLowerCase();
     const role = body.role;
     const team = (body.team || '').trim() || 'General';
     const password = body.password || '';
 
-    if (!name || !email || !password || !['agent', 'qa', 'manager'].includes(role)) {
-        return c.json({ error: 'Name, email, valid role, and password are required' }, 400);
+    if (!name || !username || !ohrid || !email || !password || !['agent', 'qa', 'manager'].includes(role)) {
+        return c.json({ error: 'Name, username, OHRID, email, valid role, and password are required' }, 400);
+    }
+
+    if (!USERNAME_RE.test(username)) {
+        return c.json({ error: 'Username must contain only lowercase letters (a-z) with no numbers or spaces' }, 400);
     }
 
     const sql = neon(c.env.DATABASE_URL);
-    const existing = await sql`
-    SELECT id FROM profiles WHERE LOWER(email) = LOWER(${email}) LIMIT 1
-  `;
-    if (existing.length > 0) {
+    const dupEmail = await sql`SELECT id FROM profiles WHERE LOWER(email) = LOWER(${email}) LIMIT 1`;
+    if (dupEmail.length > 0) {
         return c.json({ error: 'A user with this email already exists' }, 409);
+    }
+    const dupUsername = await sql`SELECT id FROM profiles WHERE username = ${username} LIMIT 1`;
+    if (dupUsername.length > 0) {
+        return c.json({ error: 'A user with this username already exists' }, 409);
+    }
+    const dupOhrid = await sql`SELECT id FROM profiles WHERE ohrid = ${ohrid} LIMIT 1`;
+    if (dupOhrid.length > 0) {
+        return c.json({ error: 'A user with this OHRID already exists' }, 409);
     }
 
     const rows = await sql`
-    INSERT INTO profiles (name, email, role, team, password_hash)
-    VALUES (${name}, ${email}, ${role}, ${team}, ${password})
-    RETURNING id, name, email, role, team, password_hash AS password
+    INSERT INTO profiles (name, username, ohrid, email, role, team, password_hash)
+    VALUES (${name}, ${username}, ${ohrid}, ${email}, ${role}, ${team}, ${password})
+    RETURNING id, name, username, ohrid, email, role, team, password_hash AS password
   `;
 
     return c.json({ user: rows[0] }, 201);
@@ -488,18 +532,26 @@ app.patch('/api/users/:id', requireAuth, requireManager, async (c) => {
     const currentUser = c.get('user');
     const body = await c.req.json<{
         name: string;
+        username: string;
+        ohrid: string;
         email: string;
         role: Role;
         team?: string;
     }>();
 
     const name = (body.name || '').trim();
+    const username = (body.username || '').trim();
+    const ohrid = (body.ohrid || '').trim();
     const email = (body.email || '').trim().toLowerCase();
     const role = body.role;
     const team = (body.team || '').trim() || 'General';
 
-    if (!name || !email || !['agent', 'qa', 'manager'].includes(role)) {
-        return c.json({ error: 'Name, email, and valid role are required' }, 400);
+    if (!name || !username || !ohrid || !email || !['agent', 'qa', 'manager'].includes(role)) {
+        return c.json({ error: 'Name, username, OHRID, email, and valid role are required' }, 400);
+    }
+
+    if (!USERNAME_RE.test(username)) {
+        return c.json({ error: 'Username must contain only lowercase letters (a-z) with no numbers or spaces' }, 400);
     }
 
     if (targetUserId === currentUser.id && role !== 'manager') {
@@ -507,20 +559,36 @@ app.patch('/api/users/:id', requireAuth, requireManager, async (c) => {
     }
 
     const sql = neon(c.env.DATABASE_URL);
-    const conflict = await sql`
+    const dupEmail = await sql`
     SELECT id FROM profiles
     WHERE LOWER(email) = LOWER(${email}) AND id <> ${targetUserId}
     LIMIT 1
   `;
-    if (conflict.length > 0) {
+    if (dupEmail.length > 0) {
         return c.json({ error: 'Another user already uses this email address' }, 409);
+    }
+    const dupUsername = await sql`
+    SELECT id FROM profiles
+    WHERE username = ${username} AND id <> ${targetUserId}
+    LIMIT 1
+  `;
+    if (dupUsername.length > 0) {
+        return c.json({ error: 'Another user already uses this username' }, 409);
+    }
+    const dupOhrid = await sql`
+    SELECT id FROM profiles
+    WHERE ohrid = ${ohrid} AND id <> ${targetUserId}
+    LIMIT 1
+  `;
+    if (dupOhrid.length > 0) {
+        return c.json({ error: 'Another user already uses this OHRID' }, 409);
     }
 
     const rows = await sql`
     UPDATE profiles
-    SET name = ${name}, email = ${email}, role = ${role}, team = ${team}
+    SET name = ${name}, username = ${username}, ohrid = ${ohrid}, email = ${email}, role = ${role}, team = ${team}
     WHERE id = ${targetUserId}
-    RETURNING id, name, email, role, team, password_hash AS password
+    RETURNING id, name, username, ohrid, email, role, team, password_hash AS password
   `;
 
     if (rows.length === 0) {
@@ -545,7 +613,7 @@ app.patch('/api/users/:id/password', requireAuth, requireManager, async (c) => {
     UPDATE profiles
     SET password_hash = ${password}
     WHERE id = ${targetUserId}
-    RETURNING id, name, email, role, team, password_hash AS password
+    RETURNING id, name, username, ohrid, email, role, team, password_hash AS password
   `;
 
     if (rows.length === 0) {

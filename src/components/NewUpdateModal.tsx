@@ -46,6 +46,8 @@ export function NewUpdateModal({ open, onClose, onCreated }: Props) {
     if (!q) return true;
     return (
       a.name.toLowerCase().includes(q) ||
+      (a.username || '').toLowerCase().includes(q) ||
+      (a.ohrid || '').toLowerCase().includes(q) ||
       a.email.toLowerCase().includes(q) ||
       a.team.toLowerCase().includes(q)
     );
@@ -197,7 +199,7 @@ export function NewUpdateModal({ open, onClose, onCreated }: Props) {
                 type="text"
                 value={agentQuery}
                 onChange={(e) => setAgentQuery(e.target.value)}
-                placeholder="Filter users by name, team, or email…"
+                placeholder="Filter by name, username, OHRID, team, or email…"
                 className="w-full rounded-lg border px-2.5 py-1.5 text-xs outline-none focus:border-[#3b4a54]"
                 style={{ background: 'var(--bg-elevated)', borderColor: 'var(--border-strong)' }}
               />
@@ -228,8 +230,13 @@ export function NewUpdateModal({ open, onClose, onCreated }: Props) {
                           className="accent-[#4a6b5d]"
                         />
                         <div className="min-w-0">
-                          <div className="text-xs font-medium truncate">{a.name}</div>
-                          <div className="text-[10px] truncate" style={{ color: 'var(--text-muted)' }}>{a.email}</div>
+                          <div className="text-xs font-medium truncate">
+                            {a.name}{' '}
+                            <span className="font-normal text-[10px]" style={{ color: 'var(--text-muted)' }}>@{a.username}</span>
+                          </div>
+                          <div className="text-[10px] truncate" style={{ color: 'var(--text-muted)' }}>
+                            {a.ohrid ? `OHRID: ${a.ohrid} · ` : ''}{a.email}
+                          </div>
                         </div>
                       </div>
                       <span className="text-[10px] font-medium px-2 py-0.5 rounded-full shrink-0" style={{ background: 'var(--bg-canvas)', color: 'var(--text-secondary)' }}>

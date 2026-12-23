@@ -161,8 +161,13 @@ export function CompliancePanel({
               <div key={a.id} className="rounded-lg border px-3 py-2 space-y-1.5" style={{ background: 'var(--bg-elevated)', borderColor: 'var(--border-subtle)' }}>
                 <div className="flex items-center justify-between gap-2">
                   <div className="min-w-0">
-                    <div className="text-xs font-medium truncate">{a.name}</div>
-                    <div className="text-[10px] truncate" style={{ color: 'var(--text-muted)' }}>{a.team}</div>
+                    <div className="text-xs font-medium truncate">
+                      {a.name}{' '}
+                      <span className="font-normal text-[10px]" style={{ color: 'var(--text-muted)' }}>@{a.username}</span>
+                    </div>
+                    <div className="text-[10px] truncate" style={{ color: 'var(--text-muted)' }}>
+                      {a.ohrid ? `OHRID: ${a.ohrid} · ` : ''}{a.team}
+                    </div>
                   </div>
                   <span className="text-[10px] font-medium px-2 py-0.5 rounded-full shrink-0" style={{ background: 'var(--accent-sand-bg)', color: '#8a6d36' }}>Pending</span>
                 </div>
@@ -190,8 +195,13 @@ export function CompliancePanel({
                 <div key={a.id} className="rounded-lg border px-3 py-2 space-y-1.5" style={{ background: 'var(--bg-elevated)', borderColor: 'var(--border-subtle)' }}>
                   <div className="flex items-center justify-between gap-2">
                     <div className="min-w-0">
-                      <div className="text-xs font-medium truncate">{a.name}</div>
-                      <div className="text-[10px]" style={{ color: 'var(--text-muted)' }}>{formatDateTime(a.read_at)}</div>
+                      <div className="text-xs font-medium truncate">
+                        {a.name}{' '}
+                        <span className="font-normal text-[10px]" style={{ color: 'var(--text-muted)' }}>@{a.username}</span>
+                      </div>
+                      <div className="text-[10px]" style={{ color: 'var(--text-muted)' }}>
+                        {a.ohrid ? `OHRID: ${a.ohrid} · ` : ''}{formatDateTime(a.read_at)}
+                      </div>
                     </div>
                     <span className="text-[10px] font-medium shrink-0" style={{ color: 'var(--accent-sage)' }}>✓</span>
                   </div>
@@ -242,8 +252,13 @@ export function CompliancePanel({
                 {unassigned.map((a) => (
                   <div key={a.id} className="rounded-lg border px-3 py-2 flex items-center justify-between gap-2" style={{ background: 'var(--bg-elevated)', borderColor: 'var(--border-subtle)' }}>
                     <div className="min-w-0">
-                      <div className="text-xs font-medium truncate">{a.name}</div>
-                      <div className="text-[10px] truncate" style={{ color: 'var(--text-muted)' }}>{a.team} · {a.email}</div>
+                      <div className="text-xs font-medium truncate">
+                        {a.name}{' '}
+                        <span className="font-normal text-[10px]" style={{ color: 'var(--text-muted)' }}>@{a.username}</span>
+                      </div>
+                      <div className="text-[10px] truncate" style={{ color: 'var(--text-muted)' }}>
+                        {a.ohrid ? `OHRID: ${a.ohrid} · ` : ''}{a.team} · {a.email}
+                      </div>
                     </div>
                     <button
                       onClick={() => runRowAction(`add-${a.id}`, () => onAddRecipients([a.id]))}

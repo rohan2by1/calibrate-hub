@@ -4,6 +4,8 @@ export type UpdateCategory = 'calibration' | 'sop_change' | 'edge_case';
 export interface User {
   id: string;
   name: string;
+  username: string;
+  ohrid: string;
   email: string;
   role: Role;
 }
@@ -35,6 +37,8 @@ export interface SelfAckResponse {
 export interface TeamAckMember {
   id: string;
   name: string;
+  username: string;
+  ohrid: string;
   email: string;
   team: string;
   read_at?: string;

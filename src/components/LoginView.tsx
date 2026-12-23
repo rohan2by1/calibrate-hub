@@ -37,14 +37,14 @@ export function LoginView({ onLogin }: { onLogin: (user: User) => void }) {
 
         <form onSubmit={handleSubmit} className="space-y-4">
           <div>
-            <label className="block text-xs font-medium mb-1.5" style={{ color: 'var(--text-secondary)' }}>Work Email</label>
+            <label className="block text-xs font-medium mb-1.5" style={{ color: 'var(--text-secondary)' }}>Email or Username</label>
             <input
-              type="email"
+              type="text"
               required
-              autoComplete="email"
+              autoComplete="username"
               value={email}
               onChange={(e) => setEmail(e.target.value)}
-              placeholder="name@company.com"
+              placeholder="name@company.com or username"
               className="w-full rounded-lg border px-3 py-2 text-sm outline-none focus:border-[#3b4a54]"
               style={{ borderColor: 'var(--border-strong)', background: 'var(--bg-surface)' }}
             />

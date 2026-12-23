@@ -46,8 +46,15 @@ export function TopBar({ user, onNewUpdate, onManageTeam, onLogout }: Props) {
         )}
         <div className="flex items-center gap-2 pl-3 border-l" style={{ borderColor: 'var(--border-subtle)' }}>
           <div className="text-right leading-tight">
-            <div className="text-xs font-medium">{user.name}</div>
-            <div className="text-[11px]" style={{ color: 'var(--text-muted)' }}>{user.email}</div>
+            <div className="text-xs font-medium">
+              {user.name}
+              {user.username && (
+                <span className="font-normal ml-1" style={{ color: 'var(--text-muted)' }}>@{user.username}</span>
+              )}
+            </div>
+            <div className="text-[11px]" style={{ color: 'var(--text-muted)' }}>
+              {user.ohrid ? `OHRID: ${user.ohrid} · ` : ''}{user.email}
+            </div>
           </div>
           <button
             onClick={onLogout}

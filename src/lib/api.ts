@@ -66,6 +66,8 @@ export const api = {
   getUsers: () => request<{ users: ManagedUser[] }>('/api/users'),
   createUser: (payload: {
     name: string;
+    username: string;
+    ohrid: string;
     email: string;
     role: Role;
     team: string;
@@ -77,7 +79,14 @@ export const api = {
     }),
   updateUser: (
     userId: string,
-    payload: { name: string; email: string; role: Role; team: string }
+    payload: {
+      name: string;
+      username: string;
+      ohrid: string;
+      email: string;
+      role: Role;
+      team: string;
+    }
   ) =>
     request<{ user: ManagedUser }>(`/api/users/${userId}`, {
       method: 'PATCH',
