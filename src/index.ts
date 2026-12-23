@@ -1,0 +1,585 @@
+import { Hono } from 'hono';
+import { getCookie, setCookie, deleteCookie } from 'hono/cookie';
+import { sign, verify } from 'hono/jwt';
+import { neon } from '@neondatabase/serverless';
+
+type Role = 'agent' | 'qa' | 'manager';
+
+type Env = {
+    DATABASE_URL: string;
+    JWT_SECRET: string;
+};
+
+type Variables = {
+    user: {
+        id: string;
+        name: string;
+        email: string;
+        role: Role;
+    };
+};
+
+const app = new Hono<{ Bindings: Env; Variables: Variables }>();
+
+// Helper to verify session cookie
+async function requireAuth(c: any, next: any) {
+    const token = getCookie(c, 'auth_token');
+    if (!token) return c.json({ error: 'Unauthorized' }, 401);
+
+    try {
+        const payload = await verify(token, c.env.JWT_SECRET, 'HS256');
+        c.set('user', payload as Variables['user']);
+        await next();
+    } catch {
+        return c.json({ error: 'Invalid or expired session' }, 401);
+    }
+}
+
+// Helper to restrict routes strictly to Managers
+async function requireManager(c: any, next: any) {
+    const user = c.get('user') as Variables['user'] | undefined;
+    if (!user || user.role !== 'manager') {
+        return c.json({ error: 'Only Managers can perform this action' }, 403);
+    }
+    await next();
+}
+
+// Helper to restrict routes to QA and Managers
+async function requirePublisher(c: any, next: any) {
+    const user = c.get('user') as Variables['user'] | undefined;
+    if (!user || user.role === 'agent') {
+        return c.json({ error: 'Only QA and Managers can perform this action' }, 403);
+    }
+    await next();
+}
+
+// ------------------------------------------------------------------
+// AUTH ROUTES
+// ------------------------------------------------------------------
+
+// Health check
+app.get('/api/health', (c) => c.json({ status: 'ok' }));
+
+// Login (verifies email + password hash)
+// Note: For production, replace plain comparison with bcrypt/Web Crypto PBKDF2
+app.post('/api/auth/login', async (c) => {
+    const { email, password } = await c.req.json<{ email: string; password: string }>();
+    if (!email || !password) {
+        return c.json({ error: 'Email and password are required' }, 400);
+    }
+
+    const sql = neon(c.env.DATABASE_URL);
+    const rows = await sql`
+    SELECT id, name, email, role, password_hash
+    FROM profiles
+    WHERE LOWER(email) = LOWER(${email.trim()})
+    LIMIT 1
+  `;
+
+    const user = rows[0];
+    if (!user || user.password_hash !== password) {
+        return c.json({ error: 'Invalid email or password' }, 401);
+    }
+
+    const sessionUser = {
+        id: user.id,
+        name: user.name,
+        email: user.email,
+        role: user.role as Role,
+        exp: Math.floor(Date.now() / 1000) + 60 * 60 * 24 * 7, // 7 days
+    };
+
+    const token = await sign(sessionUser, c.env.JWT_SECRET, 'HS256');
+
+    setCookie(c, 'auth_token', token, {
+        httpOnly: true,
+        sameSite: 'Lax',
+        secure: true, // Note: on plain http://localhost in some browsers, set to false during local dev
+        path: '/',
+        maxAge: 60 * 60 * 24 * 7,
+    });
+
+    return c.json({
+        user: {
+            id: user.id,
+            name: user.name,
+            email: user.email,
+            role: user.role,
+        },
+    });
+});
+
+// Get current logged-in user
+app.get('/api/auth/me', requireAuth, (c) => {
+    const user = c.get('user');
+    return c.json({ user: { id: user.id, name: user.name, email: user.email, role: user.role } });
+});
+
+// Logout
+app.post('/api/auth/logout', (c) => {
+    deleteCookie(c, 'auth_token', { path: '/' });
+    return c.json({ ok: true });
+});
+
+// ------------------------------------------------------------------
+// UPDATES & SEARCH ROUTES
+// ------------------------------------------------------------------
+
+// List updates with optional partial word/sentence search & category filter
+// Agents ONLY see updates assigned to them in update_recipients
+app.get('/api/updates', requireAuth, async (c) => {
+    const user = c.get('user');
+    const q = (c.req.query('q') || '').trim();
+    const category = (c.req.query('category') || 'all').trim();
+    const sql = neon(c.env.DATABASE_URL);
+
+    const hasQuery = q.length > 0;
+    const hasCategory = category !== 'all';
+    const isAgent = user.role === 'agent';
+
+    const rows = await sql`
+    SELECT id, title, category, week_label, effective_date,
+           previous_rule, new_rule, example_scenario, created_by, created_at
+    FROM updates u
+    WHERE
+      (
+        ${!isAgent}
+        OR EXISTS (
+          SELECT 1 FROM update_recipients r
+          WHERE r.update_id = u.id AND r.user_id = ${user.id}
+        )
+      )
+      AND (${!hasCategory} OR u.category = ${category})
+      AND (
+        ${!hasQuery}
+        OR u.title ILIKE ${'%' + q + '%'}
+        OR u.previous_rule ILIKE ${'%' + q + '%'}
+        OR u.new_rule ILIKE ${'%' + q + '%'}
+        OR u.example_scenario ILIKE ${'%' + q + '%'}
+        OR similarity(u.new_rule, ${q}) > 0.15
+      )
+    ORDER BY
+      CASE WHEN ${hasQuery} AND u.title ILIKE ${'%' + q + '%'} THEN 1 ELSE 2 END,
+      u.effective_date DESC,
+      u.created_at DESC
+    LIMIT 100
+  `;
+
+    return c.json({ updates: rows });
+});
+
+// List agents for recipient selection (QA & Manager only — no passwords exposed)
+app.get('/api/agents', requireAuth, requirePublisher, async (c) => {
+    const sql = neon(c.env.DATABASE_URL);
+    const rows = await sql`
+    SELECT id, name, email, team
+    FROM profiles
+    WHERE role = 'agent'
+    ORDER BY name ASC
+  `;
+    return c.json({ agents: rows });
+});
+
+// Create a new calibration / SOP update with selective recipients (QA & Manager only)
+app.post('/api/updates', requireAuth, requirePublisher, async (c) => {
+    const user = c.get('user');
+
+    const body = await c.req.json<{
+        title: string;
+        category: 'calibration' | 'sop_change' | 'edge_case';
+        week_label: string;
+        effective_date: string;
+        previous_rule: string;
+        new_rule: string;
+        example_scenario?: string;
+        recipient_ids?: string[];
+    }>();
+
+    if (!body.title || !body.category || !body.week_label || !body.effective_date || !body.new_rule) {
+        return c.json({ error: 'Missing required fields' }, 400);
+    }
+
+    const recipientIds = Array.isArray(body.recipient_ids)
+        ? Array.from(new Set(body.recipient_ids.filter(Boolean)))
+        : [];
+
+    if (recipientIds.length === 0) {
+        return c.json({ error: 'Please select at least one user to receive this calibration' }, 400);
+    }
+
+    const sql = neon(c.env.DATABASE_URL);
+    const rows = await sql`
+    INSERT INTO updates (
+      title, category, week_label, effective_date,
+      previous_rule, new_rule, example_scenario, created_by
+    )
+    VALUES (
+      ${body.title}, ${body.category}, ${body.week_label}, ${body.effective_date},
+      ${body.previous_rule || ''}, ${body.new_rule}, ${body.example_scenario || ''}, ${user.id}
+    )
+    RETURNING *
+  `;
+
+    const created = rows[0];
+    await sql`
+    INSERT INTO update_recipients (update_id, user_id)
+    SELECT ${created.id}, p.id
+    FROM profiles p
+    WHERE p.role = 'agent' AND p.id = ANY(${recipientIds}::uuid[])
+    ON CONFLICT (update_id, user_id) DO NOTHING
+  `;
+
+    return c.json({ update: created }, 201);
+});
+
+// Delete a calibration / SOP update (Manager only)
+app.delete('/api/updates/:id', requireAuth, requireManager, async (c) => {
+    const updateId = c.req.param('id');
+    const sql = neon(c.env.DATABASE_URL);
+
+    await sql`DELETE FROM update_recipients WHERE update_id = ${updateId}`;
+    await sql`DELETE FROM acknowledgments WHERE update_id = ${updateId}`;
+    const rows = await sql`
+    DELETE FROM updates
+    WHERE id = ${updateId}
+    RETURNING id
+  `;
+
+    if (rows.length === 0) {
+        return c.json({ error: 'Update not found' }, 404);
+    }
+
+    return c.json({ ok: true, id: updateId });
+});
+
+// Add one or more agents as recipients of an existing update (QA & Manager only)
+app.post('/api/updates/:id/recipients', requireAuth, requirePublisher, async (c) => {
+    const updateId = c.req.param('id');
+    const body = await c.req.json<{ user_ids: string[] }>();
+    const userIds = Array.isArray(body.user_ids)
+        ? Array.from(new Set(body.user_ids.filter(Boolean)))
+        : [];
+
+    if (userIds.length === 0) {
+        return c.json({ error: 'No users selected' }, 400);
+    }
+
+    const sql = neon(c.env.DATABASE_URL);
+    // Clear any stale acknowledgment for users who were not currently assigned,
+    // so re-added agents start fresh in Pending.
+    await sql`
+    DELETE FROM acknowledgments a
+    WHERE a.update_id = ${updateId}
+      AND a.user_id = ANY(${userIds}::uuid[])
+      AND NOT EXISTS (
+        SELECT 1 FROM update_recipients r
+        WHERE r.update_id = ${updateId} AND r.user_id = a.user_id
+      )
+  `;
+    await sql`
+    INSERT INTO update_recipients (update_id, user_id)
+    SELECT ${updateId}, p.id
+    FROM profiles p
+    WHERE p.role = 'agent' AND p.id = ANY(${userIds}::uuid[])
+    ON CONFLICT (update_id, user_id) DO NOTHING
+  `;
+
+    return c.json({ ok: true });
+});
+
+// Remove an agent from an update's recipients (QA & Manager only)
+app.delete('/api/updates/:id/recipients/:userId', requireAuth, requirePublisher, async (c) => {
+    const updateId = c.req.param('id');
+    const targetUserId = c.req.param('userId');
+    const sql = neon(c.env.DATABASE_URL);
+
+    await sql`
+    DELETE FROM update_recipients
+    WHERE update_id = ${updateId} AND user_id = ${targetUserId}
+  `;
+    await sql`
+    DELETE FROM acknowledgments
+    WHERE update_id = ${updateId} AND user_id = ${targetUserId}
+  `;
+
+    return c.json({ ok: true });
+});
+
+// ------------------------------------------------------------------
+// ACKNOWLEDGMENT ROUTES (STRICT ROLE PRIVACY)
+// ------------------------------------------------------------------
+
+// Agents ONLY get their own status (if assigned); QAs & Managers get assigned Pending/Read & Unassigned lists
+app.get('/api/updates/:id/acknowledgments', requireAuth, async (c) => {
+    const updateId = c.req.param('id');
+    const user = c.get('user');
+    const sql = neon(c.env.DATABASE_URL);
+
+    // Agent view: strictly private to their own record & only if assigned
+    if (user.role === 'agent') {
+        const assigned = await sql`
+      SELECT 1 FROM update_recipients
+      WHERE update_id = ${updateId} AND user_id = ${user.id}
+      LIMIT 1
+    `;
+        if (assigned.length === 0) {
+            return c.json({ error: 'You do not have access to this calibration update' }, 403);
+        }
+
+        const mine = await sql`
+      SELECT read_at
+      FROM acknowledgments
+      WHERE update_id = ${updateId} AND user_id = ${user.id}
+      LIMIT 1
+    `;
+        return c.json({
+            scope: 'self',
+            acknowledged: mine.length > 0,
+            read_at: mine[0]?.read_at || null,
+        });
+    }
+
+    // QA & Manager view: scoped to assigned recipients, plus unassigned list for easy addition
+    const acknowledged = await sql`
+    SELECT p.id, p.name, p.email, p.team, a.read_at
+    FROM update_recipients r
+    JOIN profiles p ON p.id = r.user_id
+    JOIN acknowledgments a ON a.update_id = r.update_id AND a.user_id = r.user_id
+    WHERE r.update_id = ${updateId} AND p.role = 'agent'
+    ORDER BY a.read_at DESC
+  `;
+
+    const pending = await sql`
+    SELECT p.id, p.name, p.email, p.team
+    FROM update_recipients r
+    JOIN profiles p ON p.id = r.user_id
+    WHERE r.update_id = ${updateId}
+      AND p.role = 'agent'
+      AND NOT EXISTS (
+        SELECT 1 FROM acknowledgments a
+        WHERE a.update_id = ${updateId} AND a.user_id = p.id
+      )
+    ORDER BY p.name ASC
+  `;
+
+    const unassigned = await sql`
+    SELECT p.id, p.name, p.email, p.team
+    FROM profiles p
+    WHERE p.role = 'agent'
+      AND NOT EXISTS (
+        SELECT 1 FROM update_recipients r
+        WHERE r.update_id = ${updateId} AND r.user_id = p.id
+      )
+    ORDER BY p.name ASC
+  `;
+
+    return c.json({
+        scope: 'team',
+        acknowledged,
+        pending,
+        unassigned,
+        total_agents: acknowledged.length + pending.length,
+    });
+});
+
+// Record logged-in user's acknowledgment (agents must be assigned)
+app.post('/api/updates/:id/acknowledge', requireAuth, async (c) => {
+    const updateId = c.req.param('id');
+    const user = c.get('user');
+    const sql = neon(c.env.DATABASE_URL);
+
+    if (user.role === 'agent') {
+        const assigned = await sql`
+      SELECT 1 FROM update_recipients
+      WHERE update_id = ${updateId} AND user_id = ${user.id}
+      LIMIT 1
+    `;
+        if (assigned.length === 0) {
+            return c.json({ error: 'You do not have access to this calibration update' }, 403);
+        }
+    }
+
+    const rows = await sql`
+    INSERT INTO acknowledgments (update_id, user_id)
+    VALUES (${updateId}, ${user.id})
+    ON CONFLICT (update_id, user_id) DO NOTHING
+    RETURNING read_at
+  `;
+
+    return c.json({
+        acknowledged: true,
+        read_at: rows[0]?.read_at || new Date().toISOString(),
+    });
+});
+
+// Revert (unacknowledge) a user's acknowledgment on an update (Manager only)
+app.delete('/api/updates/:id/acknowledgments/:userId', requireAuth, requireManager, async (c) => {
+    const updateId = c.req.param('id');
+    const targetUserId = c.req.param('userId');
+    const sql = neon(c.env.DATABASE_URL);
+
+    const rows = await sql`
+    DELETE FROM acknowledgments
+    WHERE update_id = ${updateId} AND user_id = ${targetUserId}
+    RETURNING update_id, user_id
+  `;
+
+    return c.json({ ok: true, removed: rows.length > 0 });
+});
+
+// ------------------------------------------------------------------
+// USER MANAGEMENT ROUTES (MANAGER ONLY)
+// ------------------------------------------------------------------
+
+// List all users including passwords (Manager only)
+app.get('/api/users', requireAuth, requireManager, async (c) => {
+    const sql = neon(c.env.DATABASE_URL);
+    const rows = await sql`
+    SELECT id, name, email, role, team, password_hash AS password
+    FROM profiles
+    ORDER BY
+      CASE role WHEN 'manager' THEN 1 WHEN 'qa' THEN 2 ELSE 3 END,
+      name ASC
+  `;
+
+    return c.json({ users: rows });
+});
+
+// Create a new user (Manager only)
+app.post('/api/users', requireAuth, requireManager, async (c) => {
+    const body = await c.req.json<{
+        name: string;
+        email: string;
+        role: Role;
+        team?: string;
+        password: string;
+    }>();
+
+    const name = (body.name || '').trim();
+    const email = (body.email || '').trim().toLowerCase();
+    const role = body.role;
+    const team = (body.team || '').trim() || 'General';
+    const password = body.password || '';
+
+    if (!name || !email || !password || !['agent', 'qa', 'manager'].includes(role)) {
+        return c.json({ error: 'Name, email, valid role, and password are required' }, 400);
+    }
+
+    const sql = neon(c.env.DATABASE_URL);
+    const existing = await sql`
+    SELECT id FROM profiles WHERE LOWER(email) = LOWER(${email}) LIMIT 1
+  `;
+    if (existing.length > 0) {
+        return c.json({ error: 'A user with this email already exists' }, 409);
+    }
+
+    const rows = await sql`
+    INSERT INTO profiles (name, email, role, team, password_hash)
+    VALUES (${name}, ${email}, ${role}, ${team}, ${password})
+    RETURNING id, name, email, role, team, password_hash AS password
+  `;
+
+    return c.json({ user: rows[0] }, 201);
+});
+
+// Update a user's details (Manager only)
+app.patch('/api/users/:id', requireAuth, requireManager, async (c) => {
+    const targetUserId = c.req.param('id');
+    const currentUser = c.get('user');
+    const body = await c.req.json<{
+        name: string;
+        email: string;
+        role: Role;
+        team?: string;
+    }>();
+
+    const name = (body.name || '').trim();
+    const email = (body.email || '').trim().toLowerCase();
+    const role = body.role;
+    const team = (body.team || '').trim() || 'General';
+
+    if (!name || !email || !['agent', 'qa', 'manager'].includes(role)) {
+        return c.json({ error: 'Name, email, and valid role are required' }, 400);
+    }
+
+    if (targetUserId === currentUser.id && role !== 'manager') {
+        return c.json({ error: 'You cannot remove Manager role from your own account' }, 400);
+    }
+
+    const sql = neon(c.env.DATABASE_URL);
+    const conflict = await sql`
+    SELECT id FROM profiles
+    WHERE LOWER(email) = LOWER(${email}) AND id <> ${targetUserId}
+    LIMIT 1
+  `;
+    if (conflict.length > 0) {
+        return c.json({ error: 'Another user already uses this email address' }, 409);
+    }
+
+    const rows = await sql`
+    UPDATE profiles
+    SET name = ${name}, email = ${email}, role = ${role}, team = ${team}
+    WHERE id = ${targetUserId}
+    RETURNING id, name, email, role, team, password_hash AS password
+  `;
+
+    if (rows.length === 0) {
+        return c.json({ error: 'User not found' }, 404);
+    }
+
+    return c.json({ user: rows[0] });
+});
+
+// Update a user's password (Manager only)
+app.patch('/api/users/:id/password', requireAuth, requireManager, async (c) => {
+    const targetUserId = c.req.param('id');
+    const body = await c.req.json<{ password: string }>();
+    const password = body.password || '';
+
+    if (!password) {
+        return c.json({ error: 'Password cannot be empty' }, 400);
+    }
+
+    const sql = neon(c.env.DATABASE_URL);
+    const rows = await sql`
+    UPDATE profiles
+    SET password_hash = ${password}
+    WHERE id = ${targetUserId}
+    RETURNING id, name, email, role, team, password_hash AS password
+  `;
+
+    if (rows.length === 0) {
+        return c.json({ error: 'User not found' }, 404);
+    }
+
+    return c.json({ user: rows[0] });
+});
+
+// Delete a user (Manager only)
+app.delete('/api/users/:id', requireAuth, requireManager, async (c) => {
+    const targetUserId = c.req.param('id');
+    const currentUser = c.get('user');
+
+    if (targetUserId === currentUser.id) {
+        return c.json({ error: 'You cannot delete your own account' }, 400);
+    }
+
+    const sql = neon(c.env.DATABASE_URL);
+    await sql`DELETE FROM update_recipients WHERE user_id = ${targetUserId}`;
+    await sql`DELETE FROM acknowledgments WHERE user_id = ${targetUserId}`;
+    await sql`UPDATE updates SET created_by = NULL WHERE created_by = ${targetUserId}`;
+
+    const rows = await sql`
+    DELETE FROM profiles
+    WHERE id = ${targetUserId}
+    RETURNING id
+  `;
+
+    if (rows.length === 0) {
+        return c.json({ error: 'User not found' }, 404);
+    }
+
+    return c.json({ ok: true, id: targetUserId });
+});
+
+export default app;

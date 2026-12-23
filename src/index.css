@@ -1,0 +1,57 @@
+@import "tailwindcss";
+
+:root {
+  --bg-canvas: #f5f5f2;
+  --bg-surface: #fcfcfa;
+  --bg-elevated: #ffffff;
+  --border-subtle: #e5e4df;
+  --border-strong: #d4d3cc;
+  --text-primary: #22252a;
+  --text-secondary: #5c616a;
+  --text-muted: #8a8f98;
+  --accent-slate: #3b4a54;
+  --accent-sage: #4a6b5d;
+  --accent-sage-bg: #ebf2ee;
+  --accent-clay: #9e5b4f;
+  --accent-clay-bg: #f6ebe9;
+  --accent-sand-bg: #f7f1e3;
+}
+
+body {
+  font-family: 'Inter', -apple-system, BlinkMacSystemFont, sans-serif;
+  background-color: var(--bg-canvas);
+  color: var(--text-primary);
+  margin: 0;
+}
+
+mark.search-hl {
+  background-color: #f0dfba;
+  color: #22252a;
+  padding: 0 2px;
+  border-radius: 3px;
+}
+
+.rich-content p { margin-bottom: 0.5rem; }
+.rich-content p:last-child { margin-bottom: 0; }
+.rich-content h3 { font-size: 0.95rem; font-weight: 600; margin: 0.65rem 0 0.3rem; }
+.rich-content ul { list-style: disc; padding-left: 1.25rem; margin-bottom: 0.5rem; }
+.rich-content ol { list-style: decimal; padding-left: 1.25rem; margin-bottom: 0.5rem; }
+.rich-content blockquote {
+  border-left: 3px solid var(--border-strong);
+  padding-left: 0.75rem;
+  color: var(--text-secondary);
+  margin: 0.5rem 0;
+  font-style: italic;
+}
+
+.editor-surface {
+  min-height: 92px;
+  max-height: 180px;
+  overflow-y: auto;
+  outline: none;
+}
+.editor-surface:empty::before {
+  content: attr(data-placeholder);
+  color: var(--text-muted);
+  pointer-events: none;
+}

@@ -1,0 +1,95 @@
+import type { AckResponse, CalibrationUpdate, ManagedUser, Role, TeamAckMember, UpdateCategory, User } from '../types';
+
+async function request<T>(path: string, opts: RequestInit = {}): Promise<T> {
+  const res = await fetch(path, {
+    credentials: 'include',
+    headers: { 'Content-Type': 'application/json', ...(opts.headers || {}) },
+    ...opts,
+  });
+  const data = await res.json().catch(() => ({}));
+  if (!res.ok) throw new Error((data as { error?: string }).error || `Request failed (${res.status})`);
+  return data as T;
+}
+
+export const api = {
+  me: () => request<{ user: User }>('/api/auth/me'),
+  login: (email: string, password: string) =>
+    request<{ user: User }>('/api/auth/login', {
+      method: 'POST',
+      body: JSON.stringify({ email, password }),
+    }),
+  logout: () => request<{ ok: boolean }>('/api/auth/logout', { method: 'POST' }),
+  getUpdates: (q: string, category: string) => {
+    const qs = new URLSearchParams();
+    if (q) qs.set('q', q);
+    if (category !== 'all') qs.set('category', category);
+    return request<{ updates: CalibrationUpdate[] }>(`/api/updates?${qs.toString()}`);
+  },
+  createUpdate: (payload: {
+    title: string;
+    category: UpdateCategory;
+    effective_date: string;
+    week_label: string;
+    previous_rule: string;
+    new_rule: string;
+    example_scenario: string;
+    recipient_ids: string[];
+  }) =>
+    request<{ update: CalibrationUpdate }>('/api/updates', {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    }),
+  getAgents: () => request<{ agents: TeamAckMember[] }>('/api/agents'),
+  addRecipients: (updateId: string, userIds: string[]) =>
+    request<{ ok: boolean }>(`/api/updates/${updateId}/recipients`, {
+      method: 'POST',
+      body: JSON.stringify({ user_ids: userIds }),
+    }),
+  removeRecipient: (updateId: string, userId: string) =>
+    request<{ ok: boolean }>(`/api/updates/${updateId}/recipients/${userId}`, {
+      method: 'DELETE',
+    }),
+  getAcknowledgments: (updateId: string) =>
+    request<AckResponse>(`/api/updates/${updateId}/acknowledgments`),
+  acknowledge: (updateId: string) =>
+    request<{ acknowledged: boolean; read_at: string }>(`/api/updates/${updateId}/acknowledge`, {
+      method: 'POST',
+    }),
+  deleteUpdate: (updateId: string) =>
+    request<{ ok: boolean; id: string }>(`/api/updates/${updateId}`, {
+      method: 'DELETE',
+    }),
+  unacknowledge: (updateId: string, userId: string) =>
+    request<{ ok: boolean; removed: boolean }>(`/api/updates/${updateId}/acknowledgments/${userId}`, {
+      method: 'DELETE',
+    }),
+  getUsers: () => request<{ users: ManagedUser[] }>('/api/users'),
+  createUser: (payload: {
+    name: string;
+    email: string;
+    role: Role;
+    team: string;
+    password: string;
+  }) =>
+    request<{ user: ManagedUser }>('/api/users', {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    }),
+  updateUser: (
+    userId: string,
+    payload: { name: string; email: string; role: Role; team: string }
+  ) =>
+    request<{ user: ManagedUser }>(`/api/users/${userId}`, {
+      method: 'PATCH',
+      body: JSON.stringify(payload),
+    }),
+  setUserPassword: (userId: string, password: string) =>
+    request<{ user: ManagedUser }>(`/api/users/${userId}/password`, {
+      method: 'PATCH',
+      body: JSON.stringify({ password }),
+    }),
+  deleteUser: (userId: string) =>
+    request<{ ok: boolean; id: string }>(`/api/users/${userId}`, {
+      method: 'DELETE',
+    }),
+};
