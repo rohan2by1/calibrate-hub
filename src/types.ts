@@ -1,4 +1,4 @@
-export type Role = 'agent' | 'qa' | 'manager';
+export type Role = 'agent' | 'qa' | 'manager' | 'admin';
 export type UpdateCategory = 'calibration' | 'sop_change' | 'edge_case';
 
 export interface User {

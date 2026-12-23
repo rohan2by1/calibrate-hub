@@ -3,7 +3,7 @@ import { getCookie, setCookie, deleteCookie } from 'hono/cookie';
 import { sign, verify } from 'hono/jwt';
 import { neon } from '@neondatabase/serverless';
 
-type Role = 'agent' | 'qa' | 'manager';
+type Role = 'agent' | 'qa' | 'manager' | 'admin';
 
 type Env = {
     DATABASE_URL: string;
@@ -39,23 +39,25 @@ async function requireAuth(c: any, next: any) {
     }
 }
 
-// Helper to restrict routes strictly to Managers
+// Helper to restrict routes to Managers and Admins
 async function requireManager(c: any, next: any) {
     const user = c.get('user') as Variables['user'] | undefined;
-    if (!user || user.role !== 'manager') {
-        return c.json({ error: 'Only Managers can perform this action' }, 403);
+    if (!user || (user.role !== 'manager' && user.role !== 'admin')) {
+        return c.json({ error: 'Only Managers and Admins can perform this action' }, 403);
     }
     await next();
 }
 
-// Helper to restrict routes to QA and Managers
+// Helper to restrict routes to QA, Managers, and Admins
 async function requirePublisher(c: any, next: any) {
     const user = c.get('user') as Variables['user'] | undefined;
     if (!user || user.role === 'agent') {
-        return c.json({ error: 'Only QA and Managers can perform this action' }, 403);
+        return c.json({ error: 'Only QA, Managers, and Admins can perform this action' }, 403);
     }
     await next();
 }
+
+const VALID_ROLES: Role[] = ['agent', 'qa', 'manager', 'admin'];
 
 // ------------------------------------------------------------------
 // AUTH ROUTES
@@ -458,25 +460,29 @@ app.delete('/api/updates/:id/acknowledgments/:userId', requireAuth, requireManag
 });
 
 // ------------------------------------------------------------------
-// USER MANAGEMENT ROUTES (MANAGER ONLY)
+// USER MANAGEMENT ROUTES (ADMIN & MANAGER — ADMINS PROTECTED FROM MANAGERS)
 // ------------------------------------------------------------------
 
-// List all users including passwords (Manager only)
+// List users including passwords (Admins see everyone; Managers cannot see Admin accounts)
 app.get('/api/users', requireAuth, requireManager, async (c) => {
+    const currentUser = c.get('user');
+    const isAdmin = currentUser.role === 'admin';
     const sql = neon(c.env.DATABASE_URL);
     const rows = await sql`
     SELECT id, name, username, ohrid, email, role, team, password_hash AS password
     FROM profiles
+    WHERE (${isAdmin} OR role <> 'admin')
     ORDER BY
-      CASE role WHEN 'manager' THEN 1 WHEN 'qa' THEN 2 ELSE 3 END,
+      CASE role WHEN 'admin' THEN 0 WHEN 'manager' THEN 1 WHEN 'qa' THEN 2 ELSE 3 END,
       name ASC
   `;
 
     return c.json({ users: rows });
 });
 
-// Create a new user (Manager only)
+// Create a new user (Only Admins can create Admin accounts)
 app.post('/api/users', requireAuth, requireManager, async (c) => {
+    const currentUser = c.get('user');
     const body = await c.req.json<{
         name: string;
         username: string;
@@ -495,8 +501,12 @@ app.post('/api/users', requireAuth, requireManager, async (c) => {
     const team = (body.team || '').trim() || 'General';
     const password = body.password || '';
 
-    if (!name || !username || !ohrid || !email || !password || !['agent', 'qa', 'manager'].includes(role)) {
+    if (!name || !username || !ohrid || !email || !password || !VALID_ROLES.includes(role)) {
         return c.json({ error: 'Name, username, OHRID, email, valid role, and password are required' }, 400);
+    }
+
+    if (role === 'admin' && currentUser.role !== 'admin') {
+        return c.json({ error: 'Only an Admin can create an Admin account' }, 403);
     }
 
     if (!USERNAME_RE.test(username)) {
@@ -526,7 +536,7 @@ app.post('/api/users', requireAuth, requireManager, async (c) => {
     return c.json({ user: rows[0] }, 201);
 });
 
-// Update a user's details (Manager only)
+// Update a user's details (Admins can edit anyone; Managers cannot edit Admins or promote to Admin)
 app.patch('/api/users/:id', requireAuth, requireManager, async (c) => {
     const targetUserId = c.req.param('id');
     const currentUser = c.get('user');
@@ -546,7 +556,7 @@ app.patch('/api/users/:id', requireAuth, requireManager, async (c) => {
     const role = body.role;
     const team = (body.team || '').trim() || 'General';
 
-    if (!name || !username || !ohrid || !email || !['agent', 'qa', 'manager'].includes(role)) {
+    if (!name || !username || !ohrid || !email || !VALID_ROLES.includes(role)) {
         return c.json({ error: 'Name, username, OHRID, email, and valid role are required' }, 400);
     }
 
@@ -554,11 +564,19 @@ app.patch('/api/users/:id', requireAuth, requireManager, async (c) => {
         return c.json({ error: 'Username must contain only lowercase letters (a-z) with no numbers or spaces' }, 400);
     }
 
-    if (targetUserId === currentUser.id && role !== 'manager') {
-        return c.json({ error: 'You cannot remove Manager role from your own account' }, 400);
+    if (targetUserId === currentUser.id && role !== currentUser.role) {
+        return c.json({ error: 'You cannot change your own role' }, 400);
     }
 
     const sql = neon(c.env.DATABASE_URL);
+    const targetRows = await sql`SELECT role FROM profiles WHERE id = ${targetUserId} LIMIT 1`;
+    if (targetRows.length === 0) {
+        return c.json({ error: 'User not found' }, 404);
+    }
+    if ((targetRows[0].role === 'admin' || role === 'admin') && currentUser.role !== 'admin') {
+        return c.json({ error: 'Only an Admin can modify Admin accounts or assign the Admin role' }, 403);
+    }
+
     const dupEmail = await sql`
     SELECT id FROM profiles
     WHERE LOWER(email) = LOWER(${email}) AND id <> ${targetUserId}
@@ -591,16 +609,13 @@ app.patch('/api/users/:id', requireAuth, requireManager, async (c) => {
     RETURNING id, name, username, ohrid, email, role, team, password_hash AS password
   `;
 
-    if (rows.length === 0) {
-        return c.json({ error: 'User not found' }, 404);
-    }
-
     return c.json({ user: rows[0] });
 });
 
-// Update a user's password (Manager only)
+// Update a user's password (Managers cannot change Admin passwords)
 app.patch('/api/users/:id/password', requireAuth, requireManager, async (c) => {
     const targetUserId = c.req.param('id');
+    const currentUser = c.get('user');
     const body = await c.req.json<{ password: string }>();
     const password = body.password || '';
 
@@ -609,6 +624,14 @@ app.patch('/api/users/:id/password', requireAuth, requireManager, async (c) => {
     }
 
     const sql = neon(c.env.DATABASE_URL);
+    const targetRows = await sql`SELECT role FROM profiles WHERE id = ${targetUserId} LIMIT 1`;
+    if (targetRows.length === 0) {
+        return c.json({ error: 'User not found' }, 404);
+    }
+    if (targetRows[0].role === 'admin' && currentUser.role !== 'admin') {
+        return c.json({ error: 'Only an Admin can change an Admin password' }, 403);
+    }
+
     const rows = await sql`
     UPDATE profiles
     SET password_hash = ${password}
@@ -616,14 +639,10 @@ app.patch('/api/users/:id/password', requireAuth, requireManager, async (c) => {
     RETURNING id, name, username, ohrid, email, role, team, password_hash AS password
   `;
 
-    if (rows.length === 0) {
-        return c.json({ error: 'User not found' }, 404);
-    }
-
     return c.json({ user: rows[0] });
 });
 
-// Delete a user (Manager only)
+// Delete a user (Managers cannot delete Admin accounts; self-delete blocked)
 app.delete('/api/users/:id', requireAuth, requireManager, async (c) => {
     const targetUserId = c.req.param('id');
     const currentUser = c.get('user');
@@ -633,19 +652,22 @@ app.delete('/api/users/:id', requireAuth, requireManager, async (c) => {
     }
 
     const sql = neon(c.env.DATABASE_URL);
+    const targetRows = await sql`SELECT role FROM profiles WHERE id = ${targetUserId} LIMIT 1`;
+    if (targetRows.length === 0) {
+        return c.json({ error: 'User not found' }, 404);
+    }
+    if (targetRows[0].role === 'admin' && currentUser.role !== 'admin') {
+        return c.json({ error: 'Only an Admin can delete an Admin account' }, 403);
+    }
+
     await sql`DELETE FROM update_recipients WHERE user_id = ${targetUserId}`;
     await sql`DELETE FROM acknowledgments WHERE user_id = ${targetUserId}`;
     await sql`UPDATE updates SET created_by = NULL WHERE created_by = ${targetUserId}`;
 
-    const rows = await sql`
+    await sql`
     DELETE FROM profiles
     WHERE id = ${targetUserId}
-    RETURNING id
   `;
-
-    if (rows.length === 0) {
-        return c.json({ error: 'User not found' }, 404);
-    }
 
     return c.json({ ok: true, id: targetUserId });
 });

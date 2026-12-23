@@ -152,10 +152,11 @@ export default function App() {
           setSelectedId(u.id);
         }}
       />
-      {user.role === 'manager' && (
+      {(user.role === 'manager' || user.role === 'admin') && (
         <TeamModal
           open={teamModalOpen}
           currentUserId={user.id}
+          currentUserRole={user.role}
           onClose={() => setTeamModalOpen(false)}
           onUsersChanged={refreshAcknowledgments}
           onCurrentUserUpdated={setUser}

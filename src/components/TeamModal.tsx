@@ -6,18 +6,23 @@ import type { ManagedUser, Role, User } from '../types';
 interface Props {
   open: boolean;
   currentUserId: string;
+  currentUserRole: Role;
   onClose: () => void;
   onUsersChanged: () => void;
   onCurrentUserUpdated: (user: User) => void;
 }
 
 const ROLE_STYLES: Record<Role, { bg: string; color: string; label: string }> = {
+  admin: { bg: '#3b4a54', color: '#ffffff', label: 'Admin' },
   manager: { bg: '#e9edf0', color: '#3b4a54', label: 'Manager' },
   qa: { bg: 'var(--accent-sand-bg)', color: '#8a6d36', label: 'QA' },
   agent: { bg: 'var(--accent-sage-bg)', color: 'var(--accent-sage)', label: 'Agent' },
 };
 
-export function TeamModal({ open, currentUserId, onClose, onUsersChanged, onCurrentUserUpdated }: Props) {
+export function TeamModal({
+  open, currentUserId, currentUserRole, onClose, onUsersChanged, onCurrentUserUpdated,
+}: Props) {
+  const isAdmin = currentUserRole === 'admin';
   const [users, setUsers] = useState<ManagedUser[]>([]);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState('');
@@ -247,7 +252,9 @@ export function TeamModal({ open, currentUserId, onClose, onUsersChanged, onCurr
           <div>
             <h2 className="text-sm font-semibold">Manage Team &amp; Passwords</h2>
             <p className="text-[11px] mt-0.5" style={{ color: 'var(--text-muted)' }}>
-              Manager-only access: add, edit, or remove accounts, view existing passwords, and reset credentials.
+              {isAdmin
+                ? 'Admin access: manage all users (including Managers), view existing passwords, and reset credentials.'
+                : 'Manager access: add, edit, or remove team accounts, view existing passwords, and reset credentials.'}
             </p>
           </div>
           <button
@@ -321,6 +328,7 @@ export function TeamModal({ open, currentUserId, onClose, onUsersChanged, onCurr
                 <option value="agent">Agent</option>
                 <option value="qa">QA</option>
                 <option value="manager">Manager</option>
+                {isAdmin && <option value="admin">Admin</option>}
               </select>
               <input
                 type="text"
@@ -457,6 +465,7 @@ export function TeamModal({ open, currentUserId, onClose, onUsersChanged, onCurr
                         <option value="agent">Agent</option>
                         <option value="qa">QA</option>
                         <option value="manager">Manager</option>
+                        {isAdmin && <option value="admin">Admin</option>}
                       </select>
                     </div>
                     <div className="flex justify-end gap-1.5">

@@ -29,7 +29,7 @@ export function UpdateViewer({ update, search, role, ackData, onAcknowledge, onD
   }
 
   const showAgentFooter = role === 'agent' && ackData?.scope === 'self';
-  const isManager = role === 'manager';
+  const isManager = role === 'manager' || role === 'admin';
 
   async function handleConfirmDelete() {
     if (!update) return;

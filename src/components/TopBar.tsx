@@ -9,8 +9,8 @@ interface Props {
 }
 
 export function TopBar({ user, onNewUpdate, onManageTeam, onLogout }: Props) {
-  const canPublish = user.role === 'qa' || user.role === 'manager';
-  const isManager = user.role === 'manager';
+  const canPublish = user.role === 'qa' || user.role === 'manager' || user.role === 'admin';
+  const canManageTeam = user.role === 'manager' || user.role === 'admin';
 
   return (
     <header className="h-14 shrink-0 border-b px-4 flex items-center justify-between" style={{ background: 'var(--bg-elevated)', borderColor: 'var(--border-subtle)' }}>
@@ -18,13 +18,19 @@ export function TopBar({ user, onNewUpdate, onManageTeam, onLogout }: Props) {
         <div className="w-7 h-7 rounded-md flex items-center justify-center text-white text-xs font-semibold" style={{ background: 'var(--accent-slate)' }}>CH</div>
         <span className="text-sm font-semibold tracking-tight">CalibrateHub</span>
         <span className="h-4 w-px" style={{ background: 'var(--border-subtle)' }} />
-        <span className="text-[11px] font-medium uppercase tracking-wider px-2 py-0.5 rounded-full" style={{ background: 'var(--bg-canvas)', color: 'var(--text-secondary)' }}>
+        <span
+          className="text-[11px] font-medium uppercase tracking-wider px-2 py-0.5 rounded-full"
+          style={{
+            background: user.role === 'admin' ? '#3b4a54' : 'var(--bg-canvas)',
+            color: user.role === 'admin' ? '#ffffff' : 'var(--text-secondary)',
+          }}
+        >
           {user.role}
         </span>
       </div>
 
       <div className="flex items-center gap-3">
-        {isManager && (
+        {canManageTeam && (
           <button
             onClick={onManageTeam}
             className="flex items-center gap-1.5 rounded-lg border px-3 py-1.5 text-xs font-medium transition hover:bg-[#f5f5f2]"
