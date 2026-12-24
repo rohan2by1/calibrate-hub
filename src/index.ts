@@ -402,11 +402,13 @@ app.get('/api/updates/:id/acknowledgments', requireAuth, async (c) => {
     }
 
     const acknowledged = await sql`
-      SELECT p.id, p.name, p.username, p.ohrid, p.email, p.team, a.read_at
+      SELECT p.id, p.name, p.username, p.ohrid, p.email, p.team, a.read_at,
+             ack_by.name AS acknowledged_by_name
       FROM update_recipients r
       JOIN profiles p ON p.id = r.user_id
       JOIN roles rl ON rl.slug = p.role
       JOIN acknowledgments a ON a.update_id = r.update_id AND a.user_id = r.user_id
+      LEFT JOIN profiles ack_by ON ack_by.id = a.acknowledged_by
       WHERE r.update_id = ${updateId} AND rl.base_role = 'agent'
       ORDER BY a.read_at DESC
     `;
@@ -473,6 +475,36 @@ app.post('/api/updates/:id/acknowledge', requireAuth, async (c) => {
     return c.json({
         acknowledged: true,
         read_at: rows[0]?.read_at || new Date().toISOString(),
+    });
+});
+
+// Mark an update acknowledged on behalf of an assigned agent (QA, Manager, & Admin)
+app.post('/api/updates/:id/acknowledgments/:userId', requireAuth, requirePublisher, async (c) => {
+    const updateId = c.req.param('id');
+    const targetUserId = c.req.param('userId');
+    const currentUser = c.get('user');
+    const sql = neon(c.env.DATABASE_URL);
+
+    const assigned = await sql`
+      SELECT 1 FROM update_recipients
+      WHERE update_id = ${updateId} AND user_id = ${targetUserId}
+      LIMIT 1
+    `;
+    if (assigned.length === 0) {
+        return c.json({ error: 'User is not assigned to this calibration update' }, 400);
+    }
+
+    const rows = await sql`
+      INSERT INTO acknowledgments (update_id, user_id, acknowledged_by)
+      VALUES (${updateId}, ${targetUserId}, ${currentUser.id})
+      ON CONFLICT (update_id, user_id) DO NOTHING
+      RETURNING read_at
+    `;
+
+    return c.json({
+        acknowledged: true,
+        read_at: rows[0]?.read_at || new Date().toISOString(),
+        acknowledged_by_name: currentUser.name,
     });
 });
 
@@ -1003,6 +1035,7 @@ app.delete('/api/users/:id', requireAuth, requireManager, async (c) => {
     }
 
     await sql`DELETE FROM update_recipients WHERE user_id = ${targetUserId}`;
+    await sql`UPDATE acknowledgments SET acknowledged_by = NULL WHERE acknowledged_by = ${targetUserId}`;
     await sql`DELETE FROM acknowledgments WHERE user_id = ${targetUserId}`;
     await sql`UPDATE updates SET created_by = NULL WHERE created_by = ${targetUserId}`;
 

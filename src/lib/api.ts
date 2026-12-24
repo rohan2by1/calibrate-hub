@@ -65,6 +65,11 @@ export const api = {
     request<{ acknowledged: boolean; read_at: string }>(`/api/updates/${updateId}/acknowledge`, {
       method: 'POST',
     }),
+  acknowledgeForUser: (updateId: string, userId: string) =>
+    request<{ acknowledged: boolean; read_at: string; acknowledged_by_name: string }>(
+      `/api/updates/${updateId}/acknowledgments/${userId}`,
+      { method: 'POST' }
+    ),
   deleteUpdate: (updateId: string) =>
     request<{ ok: boolean; id: string }>(`/api/updates/${updateId}`, {
       method: 'DELETE',

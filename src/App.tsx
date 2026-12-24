@@ -65,6 +65,13 @@ export default function App() {
     setAckData(updated);
   }
 
+  async function handleAcknowledgeForUser(targetUserId: string) {
+    if (!selectedId) return;
+    await api.acknowledgeForUser(selectedId, targetUserId);
+    const updated = await api.getAcknowledgments(selectedId);
+    setAckData(updated);
+  }
+
   async function handleUnacknowledge(targetUserId: string) {
     if (!selectedId) return;
     await api.unacknowledge(selectedId, targetUserId);
@@ -139,6 +146,7 @@ export default function App() {
           user={user}
           ackData={ackData}
           onAcknowledge={handleAcknowledge}
+          onAcknowledgeForUser={handleAcknowledgeForUser}
           onUnacknowledge={handleUnacknowledge}
           onAddRecipients={handleAddRecipients}
           onRemoveRecipient={handleRemoveRecipient}

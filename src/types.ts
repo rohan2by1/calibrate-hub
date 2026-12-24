@@ -59,6 +59,7 @@ export interface TeamAckMember {
   email: string;
   team: string;
   read_at?: string;
+  acknowledged_by_name?: string | null;
 }
 
 export interface TeamAckResponse {

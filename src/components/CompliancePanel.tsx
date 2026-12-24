@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { Undo2, UserMinus, UserPlus } from 'lucide-react';
+import { CheckCircle2, Undo2, UserMinus, UserPlus } from 'lucide-react';
 import { formatDateTime } from '../lib/format';
 import type { AckResponse, User } from '../types';
 
@@ -7,13 +7,14 @@ interface Props {
   user: User;
   ackData: AckResponse | null;
   onAcknowledge: () => void;
+  onAcknowledgeForUser: (userId: string) => Promise<void>;
   onUnacknowledge: (userId: string) => Promise<void>;
   onAddRecipients: (userIds: string[]) => Promise<void>;
   onRemoveRecipient: (userId: string) => Promise<void>;
 }
 
 export function CompliancePanel({
-  user, ackData, onAcknowledge, onUnacknowledge, onAddRecipients, onRemoveRecipient,
+  user, ackData, onAcknowledge, onAcknowledgeForUser, onUnacknowledge, onAddRecipients, onRemoveRecipient,
 }: Props) {
   const [tab, setTab] = useState<'pending' | 'ack' | 'add'>('pending');
   const [copied, setCopied] = useState(false);
@@ -171,7 +172,17 @@ export function CompliancePanel({
                   </div>
                   <span className="text-[10px] font-medium px-2 py-0.5 rounded-full shrink-0" style={{ background: 'var(--accent-sand-bg)', color: '#8a6d36' }}>Pending</span>
                 </div>
-                <div className="flex justify-end">
+                <div className="flex items-center justify-end gap-1.5 flex-wrap">
+                  <button
+                    onClick={() => runRowAction(`ack-${a.id}`, () => onAcknowledgeForUser(a.id))}
+                    disabled={busyId === `ack-${a.id}`}
+                    className="flex items-center gap-1 text-[10px] font-medium px-2 py-0.5 rounded text-white transition hover:opacity-95 disabled:opacity-50"
+                    style={{ background: 'var(--accent-sage)' }}
+                    title="Mark acknowledged on behalf of this user"
+                  >
+                    <CheckCircle2 className="w-2.5 h-2.5" />
+                    {busyId === `ack-${a.id}` ? 'Marking…' : 'Mark Read'}
+                  </button>
                   <button
                     onClick={() => runRowAction(`rm-${a.id}`, () => onRemoveRecipient(a.id))}
                     disabled={busyId === `rm-${a.id}`}
@@ -202,6 +213,11 @@ export function CompliancePanel({
                       <div className="text-[10px]" style={{ color: 'var(--text-muted)' }}>
                         {a.ohrid ? `OHRID: ${a.ohrid} · ` : ''}{formatDateTime(a.read_at)}
                       </div>
+                      {a.acknowledged_by_name && (
+                        <div className="text-[10px] mt-0.5 font-medium" style={{ color: 'var(--accent-slate)' }}>
+                          Marked by {a.acknowledged_by_name}
+                        </div>
+                      )}
                     </div>
                     <span className="text-[10px] font-medium shrink-0" style={{ color: 'var(--accent-sage)' }}>✓</span>
                   </div>
