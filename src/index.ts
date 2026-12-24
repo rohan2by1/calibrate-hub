@@ -22,6 +22,7 @@ type Variables = {
 };
 
 const USERNAME_RE = /^[a-z]+$/;
+const OHRID_RE = /^\d{9,10}$/;
 
 const app = new Hono<{ Bindings: Env; Variables: Variables }>();
 
@@ -513,6 +514,10 @@ app.post('/api/users', requireAuth, requireManager, async (c) => {
         return c.json({ error: 'Username must contain only lowercase letters (a-z) with no numbers or spaces' }, 400);
     }
 
+    if (!OHRID_RE.test(ohrid)) {
+        return c.json({ error: 'OHRID must be a 9 or 10 digit number' }, 400);
+    }
+
     const sql = neon(c.env.DATABASE_URL);
     const dupEmail = await sql`SELECT id FROM profiles WHERE LOWER(email) = LOWER(${email}) LIMIT 1`;
     if (dupEmail.length > 0) {
@@ -562,6 +567,10 @@ app.patch('/api/users/:id', requireAuth, requireManager, async (c) => {
 
     if (!USERNAME_RE.test(username)) {
         return c.json({ error: 'Username must contain only lowercase letters (a-z) with no numbers or spaces' }, 400);
+    }
+
+    if (!OHRID_RE.test(ohrid)) {
+        return c.json({ error: 'OHRID must be a 9 or 10 digit number' }, 400);
     }
 
     if (targetUserId === currentUser.id && role !== currentUser.role) {

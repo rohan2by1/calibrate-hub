@@ -61,6 +61,7 @@ export function TeamModal({
   const [deletingId, setDeletingId] = useState<string | null>(null);
 
   const sanitizeUsername = (val: string) => val.toLowerCase().replace(/[^a-z]/g, '');
+  const sanitizeOhrid = (val: string) => val.replace(/\D/g, '').slice(0, 10);
 
   useEffect(() => {
     if (!open) return;
@@ -100,8 +101,8 @@ export function TeamModal({
       setError('Username must contain only lowercase letters (a-z), no numbers or spaces.');
       return;
     }
-    if (!ohrid.trim()) {
-      setError('OHRID is required.');
+    if (!/^\d{9,10}$/.test(ohrid)) {
+      setError('OHRID must be a 9 or 10 digit number.');
       return;
     }
     setCreating(true);
@@ -157,8 +158,8 @@ export function TeamModal({
       setError('Username must contain only lowercase letters (a-z), no numbers or spaces.');
       return;
     }
-    if (!editDraft.ohrid.trim()) {
-      setError('OHRID cannot be empty.');
+    if (!/^\d{9,10}$/.test(editDraft.ohrid)) {
+      setError('OHRID must be a 9 or 10 digit number.');
       return;
     }
     setError('');
@@ -303,10 +304,14 @@ export function TeamModal({
               </div>
               <input
                 type="text"
+                inputMode="numeric"
                 required
+                maxLength={10}
+                pattern="[0-9]{9,10}"
+                title="Must be a 9 or 10 digit number"
                 value={ohrid}
-                onChange={(e) => setOhrid(e.target.value)}
-                placeholder="OHRID"
+                onChange={(e) => setOhrid(sanitizeOhrid(e.target.value))}
+                placeholder="OHRID (9–10 digits)"
                 className="rounded-lg border px-2.5 py-1.5 text-xs font-mono outline-none focus:border-[#3b4a54]"
                 style={{ background: 'var(--bg-elevated)', borderColor: 'var(--border-strong)' }}
               />
@@ -361,7 +366,7 @@ export function TeamModal({
             </div>
             <div className="flex items-center justify-between gap-2">
               <span className="text-[10px]" style={{ color: 'var(--text-muted)' }}>
-                Username accepts lowercase letters only (a–z, no numbers or spaces).
+                Username: lowercase letters only (a–z). OHRID: 9 or 10 digits only.
               </span>
               <button
                 type="submit"
@@ -432,9 +437,13 @@ export function TeamModal({
                       />
                       <input
                         type="text"
+                        inputMode="numeric"
+                        maxLength={10}
+                        pattern="[0-9]{9,10}"
+                        title="Must be a 9 or 10 digit number"
                         value={editDraft.ohrid}
-                        onChange={(e) => setEditDraft((d) => ({ ...d, ohrid: e.target.value }))}
-                        placeholder="OHRID"
+                        onChange={(e) => setEditDraft((d) => ({ ...d, ohrid: sanitizeOhrid(e.target.value) }))}
+                        placeholder="OHRID (9–10 digits)"
                         className="rounded-lg border px-2.5 py-1.5 text-xs font-mono outline-none focus:border-[#3b4a54]"
                         style={{ borderColor: 'var(--border-strong)', background: 'var(--bg-surface)' }}
                       />
