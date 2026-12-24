@@ -65,9 +65,16 @@ export function CompliancePanel({
               </span>
             </div>
             <p className="text-xs leading-relaxed" style={{ color: 'var(--text-secondary)' }}>
-              {ackData.acknowledged
-                ? `You confirmed this update on ${formatDateTime(ackData.read_at)}.`
-                : 'Action required. Click below once you have reviewed the rule change.'}
+              {ackData.acknowledged ? (
+                <>
+                  You confirmed this update on{' '}
+                  <span className="font-semibold" style={{ color: 'var(--text-primary)' }}>
+                    {formatDateTime(ackData.read_at)}
+                  </span>.
+                </>
+              ) : (
+                'Action required. Click below once you have reviewed the rule change.'
+              )}
             </p>
             {!ackData.acknowledged && (
               <button
@@ -210,8 +217,11 @@ export function CompliancePanel({
                         {a.name}{' '}
                         <span className="font-normal text-[10px]" style={{ color: 'var(--text-muted)' }}>@{a.username}</span>
                       </div>
-                      <div className="text-[10px]" style={{ color: 'var(--text-muted)' }}>
-                        {a.ohrid ? `OHRID: ${a.ohrid} · ` : ''}{formatDateTime(a.read_at)}
+                      <div className="text-[10px] font-medium" style={{ color: 'var(--text-secondary)' }}>
+                        {a.ohrid ? `OHRID: ${a.ohrid} · ` : ''}
+                        <span className="font-semibold" style={{ color: 'var(--text-primary)' }}>
+                          {formatDateTime(a.read_at)}
+                        </span>
                       </div>
                       {a.acknowledged_by_name && (
                         <div className="text-[10px] mt-0.5 font-medium" style={{ color: 'var(--accent-slate)' }}>

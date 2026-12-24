@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
 import { Trash2 } from 'lucide-react';
-import { categoryLabel, escapeHtml, formatDateTime, highlightHtml } from '../lib/format';
+import { categoryLabel, escapeHtml, formatDate, formatDateTime, highlightHtml } from '../lib/format';
 import type { AckResponse, BaseRole, CalibrationUpdate } from '../types';
 
 interface Props {
@@ -48,13 +48,25 @@ export function UpdateViewer({ update, search, baseRole, ackData, onAcknowledge,
         <div className="max-w-3xl mx-auto space-y-5">
           <div>
             <div className="flex items-center justify-between gap-3 mb-2">
-              <div className="flex items-center gap-2">
+              <div className="flex items-center gap-2 flex-wrap">
                 <span className="text-[11px] font-medium px-2 py-0.5 rounded-full border" style={{ background: 'var(--bg-elevated)', borderColor: 'var(--border-subtle)', color: 'var(--text-secondary)' }}>
                   {categoryLabel(update.category)}
                 </span>
-                <span className="text-xs" style={{ color: 'var(--text-muted)' }}>
-                  {update.week_label} · Effective {String(update.effective_date).slice(0, 10)}
+                <span className="text-xs font-bold" style={{ color: 'var(--text-primary)' }}>
+                  {update.week_label}
                 </span>
+                <span className="text-xs" style={{ color: 'var(--border-strong)' }}>·</span>
+                <span className="text-xs font-bold" style={{ color: 'var(--text-primary)' }}>
+                  Effective {formatDate(update.effective_date)}
+                </span>
+                {update.created_at && (
+                  <>
+                    <span className="text-xs" style={{ color: 'var(--border-strong)' }}>·</span>
+                    <span className="text-xs font-medium px-2 py-0.5 rounded-md border" style={{ background: 'var(--bg-elevated)', borderColor: 'var(--border-subtle)', color: 'var(--text-secondary)' }}>
+                      Published {formatDateTime(update.created_at)}
+                    </span>
+                  </>
+                )}
               </div>
               {isManager && (
                 <div className="flex items-center gap-1.5 shrink-0">
@@ -135,7 +147,8 @@ export function UpdateViewer({ update, search, baseRole, ackData, onAcknowledge,
           <div className="text-xs" style={{ color: 'var(--text-secondary)' }}>
             {ackData.acknowledged ? (
               <>
-                <span className="font-medium" style={{ color: 'var(--accent-sage)' }}>✓ Acknowledged</span> · {formatDateTime(ackData.read_at)}
+                <span className="font-semibold" style={{ color: 'var(--accent-sage)' }}>✓ Acknowledged</span>{' '}
+                · <span className="font-semibold" style={{ color: 'var(--text-primary)' }}>{formatDateTime(ackData.read_at)}</span>
               </>
             ) : (
               'Please read this update and confirm acknowledgment.'

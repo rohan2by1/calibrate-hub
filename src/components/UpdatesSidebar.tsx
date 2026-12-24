@@ -1,5 +1,5 @@
 import { useEffect, useRef } from 'react';
-import { categoryLabel, escapeHtml, highlightHtml, stripHtml } from '../lib/format';
+import { categoryLabel, escapeHtml, formatDate, formatDateTime, highlightHtml, stripHtml } from '../lib/format';
 import type { CalibrationUpdate } from '../types';
 
 const CATEGORIES = [
@@ -82,7 +82,7 @@ export function UpdatesSidebar({
         ) : (
           Object.entries(grouped).map(([week, items]) => (
             <div key={week}>
-              <div className="text-[10px] font-semibold uppercase tracking-wider px-2 mb-1.5" style={{ color: 'var(--text-muted)' }}>
+              <div className="text-[11px] font-bold uppercase tracking-wider px-2 mb-1.5" style={{ color: 'var(--text-primary)' }}>
                 {week}
               </div>
               <div className="space-y-1">
@@ -103,8 +103,8 @@ export function UpdatesSidebar({
                         <span className="text-[10px] font-medium px-1.5 py-0.5 rounded" style={{ background: 'var(--bg-canvas)', color: 'var(--text-secondary)' }}>
                           {categoryLabel(u.category)}
                         </span>
-                        <span className="text-[10px]" style={{ color: 'var(--text-muted)' }}>
-                          {String(u.effective_date).slice(0, 10)}
+                        <span className="text-[10px] font-bold" style={{ color: 'var(--text-primary)' }}>
+                          {formatDate(u.effective_date)}
                         </span>
                       </div>
                       <div
@@ -112,12 +112,17 @@ export function UpdatesSidebar({
                         dangerouslySetInnerHTML={{ __html: highlightHtml(escapeHtml(u.title), search) }}
                       />
                       <div
-                        className="text-[11px] leading-snug"
+                        className="text-[11px] leading-snug mb-1"
                         style={{ color: 'var(--text-muted)' }}
                         dangerouslySetInnerHTML={{
                           __html: highlightHtml(escapeHtml(snippet) + (snippet.length >= 88 ? '…' : ''), search),
                         }}
                       />
+                      {u.created_at && (
+                        <div className="text-[10px] font-medium" style={{ color: 'var(--text-secondary)' }}>
+                          Posted {formatDateTime(u.created_at)}
+                        </div>
+                      )}
                     </button>
                   );
                 })}

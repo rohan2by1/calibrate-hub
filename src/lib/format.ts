@@ -31,14 +31,36 @@ export function highlightHtml(html: string, query: string): string {
   return tmp.innerHTML;
 }
 
+export function formatDate(input?: string | null): string {
+  if (!input) return '';
+  const datePart = String(input).slice(0, 10);
+  const m = datePart.match(/^(\d{4})-(\d{2})-(\d{2})$/);
+  const date = m
+    ? new Date(Number(m[1]), Number(m[2]) - 1, Number(m[3]))
+    : new Date(input);
+  if (Number.isNaN(date.getTime())) return datePart;
+  return date.toLocaleDateString('en-US', {
+    month: 'short',
+    day: 'numeric',
+    year: 'numeric',
+  });
+}
+
 export function formatDateTime(iso?: string | null): string {
   if (!iso) return '';
-  return new Date(iso).toLocaleString('en-IN', {
-    day: 'numeric',
+  const date = new Date(iso);
+  if (Number.isNaN(date.getTime())) return String(iso);
+  const dateStr = date.toLocaleDateString('en-US', {
     month: 'short',
+    day: 'numeric',
+    year: 'numeric',
+  });
+  const timeStr = date.toLocaleTimeString('en-US', {
     hour: '2-digit',
     minute: '2-digit',
+    hour12: true,
   });
+  return `${dateStr} · ${timeStr}`;
 }
 
 export function categoryLabel(cat: UpdateCategory): string {
