@@ -1,4 +1,5 @@
-export type Role = 'agent' | 'qa' | 'manager' | 'admin';
+export type BaseRole = 'agent' | 'qa' | 'manager' | 'admin';
+export type Role = string;
 export type UpdateCategory = 'calibration' | 'sop_change' | 'edge_case';
 
 export interface User {
@@ -8,11 +9,27 @@ export interface User {
   ohrid: string;
   email: string;
   role: Role;
+  base_role: BaseRole;
+  role_label?: string;
 }
 
 export interface ManagedUser extends User {
   team: string;
   password: string;
+}
+
+export interface TeamOption {
+  id: string;
+  name: string;
+  user_count: number;
+}
+
+export interface RoleOption {
+  slug: string;
+  label: string;
+  base_role: BaseRole;
+  is_system: boolean;
+  user_count: number;
 }
 
 export interface CalibrationUpdate {

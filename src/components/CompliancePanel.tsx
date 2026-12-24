@@ -19,7 +19,7 @@ export function CompliancePanel({
   const [copied, setCopied] = useState(false);
   const [busyId, setBusyId] = useState<string | null>(null);
   const [addingAll, setAddingAll] = useState(false);
-  const isManager = user.role === 'manager' || user.role === 'admin';
+  const isManager = user.base_role === 'manager' || user.base_role === 'admin';
 
   async function runRowAction(id: string, fn: () => Promise<void>) {
     setBusyId(id);

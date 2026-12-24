@@ -130,7 +130,7 @@ export default function App() {
         <UpdateViewer
           update={selectedUpdate}
           search={search}
-          role={user.role}
+          baseRole={user.base_role}
           ackData={ackData}
           onAcknowledge={handleAcknowledge}
           onDelete={handleDeleteUpdate}
@@ -152,11 +152,11 @@ export default function App() {
           setSelectedId(u.id);
         }}
       />
-      {(user.role === 'manager' || user.role === 'admin') && (
+      {(user.base_role === 'manager' || user.base_role === 'admin') && (
         <TeamModal
           open={teamModalOpen}
           currentUserId={user.id}
-          currentUserRole={user.role}
+          currentBaseRole={user.base_role}
           onClose={() => setTeamModalOpen(false)}
           onUsersChanged={refreshAcknowledgments}
           onCurrentUserUpdated={setUser}

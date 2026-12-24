@@ -1,4 +1,14 @@
-import type { AckResponse, CalibrationUpdate, ManagedUser, Role, TeamAckMember, UpdateCategory, User } from '../types';
+import type {
+  AckResponse,
+  BaseRole,
+  CalibrationUpdate,
+  ManagedUser,
+  RoleOption,
+  TeamAckMember,
+  TeamOption,
+  UpdateCategory,
+  User,
+} from '../types';
 
 async function request<T>(path: string, opts: RequestInit = {}): Promise<T> {
   const res = await fetch(path, {
@@ -63,13 +73,14 @@ export const api = {
     request<{ ok: boolean; removed: boolean }>(`/api/updates/${updateId}/acknowledgments/${userId}`, {
       method: 'DELETE',
     }),
+  // Users
   getUsers: () => request<{ users: ManagedUser[] }>('/api/users'),
   createUser: (payload: {
     name: string;
     username: string;
     ohrid: string;
     email: string;
-    role: Role;
+    role: string;
     team: string;
     password: string;
   }) =>
@@ -84,7 +95,7 @@ export const api = {
       username: string;
       ohrid: string;
       email: string;
-      role: Role;
+      role: string;
       team: string;
     }
   ) =>
@@ -99,6 +110,38 @@ export const api = {
     }),
   deleteUser: (userId: string) =>
     request<{ ok: boolean; id: string }>(`/api/users/${userId}`, {
+      method: 'DELETE',
+    }),
+  // Teams dropdown management
+  getTeams: () => request<{ teams: TeamOption[] }>('/api/teams'),
+  createTeam: (name: string) =>
+    request<{ team: TeamOption }>('/api/teams', {
+      method: 'POST',
+      body: JSON.stringify({ name }),
+    }),
+  renameTeam: (teamId: string, name: string) =>
+    request<{ team: TeamOption }>(`/api/teams/${teamId}`, {
+      method: 'PATCH',
+      body: JSON.stringify({ name }),
+    }),
+  deleteTeam: (teamId: string) =>
+    request<{ ok: boolean; id: string }>(`/api/teams/${teamId}`, {
+      method: 'DELETE',
+    }),
+  // Roles dropdown management
+  getRoles: () => request<{ roles: RoleOption[] }>('/api/roles'),
+  createRole: (label: string, base_role: BaseRole) =>
+    request<{ role: RoleOption }>('/api/roles', {
+      method: 'POST',
+      body: JSON.stringify({ label, base_role }),
+    }),
+  updateRole: (slug: string, payload: { label: string; base_role?: BaseRole }) =>
+    request<{ role: RoleOption }>(`/api/roles/${slug}`, {
+      method: 'PATCH',
+      body: JSON.stringify(payload),
+    }),
+  deleteRole: (slug: string) =>
+    request<{ ok: boolean; slug: string }>(`/api/roles/${slug}`, {
       method: 'DELETE',
     }),
 };

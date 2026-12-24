@@ -1,18 +1,18 @@
 import { useEffect, useState } from 'react';
 import { Trash2 } from 'lucide-react';
 import { categoryLabel, escapeHtml, formatDateTime, highlightHtml } from '../lib/format';
-import type { AckResponse, CalibrationUpdate, Role } from '../types';
+import type { AckResponse, BaseRole, CalibrationUpdate } from '../types';
 
 interface Props {
   update: CalibrationUpdate | null;
   search: string;
-  role: Role;
+  baseRole: BaseRole;
   ackData: AckResponse | null;
   onAcknowledge: () => void;
   onDelete: (id: string) => Promise<void>;
 }
 
-export function UpdateViewer({ update, search, role, ackData, onAcknowledge, onDelete }: Props) {
+export function UpdateViewer({ update, search, baseRole, ackData, onAcknowledge, onDelete }: Props) {
   const [confirmDelete, setConfirmDelete] = useState(false);
   const [deleting, setDeleting] = useState(false);
 
@@ -28,8 +28,8 @@ export function UpdateViewer({ update, search, role, ackData, onAcknowledge, onD
     );
   }
 
-  const showAgentFooter = role === 'agent' && ackData?.scope === 'self';
-  const isManager = role === 'manager' || role === 'admin';
+  const showAgentFooter = baseRole === 'agent' && ackData?.scope === 'self';
+  const isManager = baseRole === 'manager' || baseRole === 'admin';
 
   async function handleConfirmDelete() {
     if (!update) return;

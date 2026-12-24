@@ -9,8 +9,8 @@ interface Props {
 }
 
 export function TopBar({ user, onNewUpdate, onManageTeam, onLogout }: Props) {
-  const canPublish = user.role === 'qa' || user.role === 'manager' || user.role === 'admin';
-  const canManageTeam = user.role === 'manager' || user.role === 'admin';
+  const canPublish = user.base_role !== 'agent';
+  const canManageTeam = user.base_role === 'manager' || user.base_role === 'admin';
 
   return (
     <header className="h-14 shrink-0 border-b px-4 flex items-center justify-between" style={{ background: 'var(--bg-elevated)', borderColor: 'var(--border-subtle)' }}>
@@ -21,11 +21,11 @@ export function TopBar({ user, onNewUpdate, onManageTeam, onLogout }: Props) {
         <span
           className="text-[11px] font-medium uppercase tracking-wider px-2 py-0.5 rounded-full"
           style={{
-            background: user.role === 'admin' ? '#3b4a54' : 'var(--bg-canvas)',
-            color: user.role === 'admin' ? '#ffffff' : 'var(--text-secondary)',
+            background: user.base_role === 'admin' ? '#3b4a54' : 'var(--bg-canvas)',
+            color: user.base_role === 'admin' ? '#ffffff' : 'var(--text-secondary)',
           }}
         >
-          {user.role}
+          {user.role_label || user.role}
         </span>
       </div>
 
