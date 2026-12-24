@@ -201,7 +201,7 @@ app.get('/api/updates', requireAuth, async (c) => {
 
     const rows = await sql`
       SELECT id, title, category, week_label, effective_date,
-             previous_rule, new_rule, example_scenario, created_by, created_at
+             previous_rule, new_rule, example_scenario, created_by, created_at, updated_at
       FROM updates u
       WHERE
         (
@@ -294,6 +294,46 @@ app.post('/api/updates', requireAuth, requirePublisher, async (c) => {
     `;
 
     return c.json({ update: created }, 201);
+});
+
+// Edit an existing calibration / SOP update (QA, Manager, & Admin — preserves recipients & acknowledgments)
+app.patch('/api/updates/:id', requireAuth, requirePublisher, async (c) => {
+    const updateId = c.req.param('id');
+    const body = await c.req.json<{
+        title: string;
+        category: 'calibration' | 'sop_change' | 'edge_case';
+        week_label: string;
+        effective_date: string;
+        previous_rule: string;
+        new_rule: string;
+        example_scenario?: string;
+    }>();
+
+    if (!body.title || !body.category || !body.week_label || !body.effective_date || !body.new_rule) {
+        return c.json({ error: 'Missing required fields' }, 400);
+    }
+
+    const sql = neon(c.env.DATABASE_URL);
+    const rows = await sql`
+      UPDATE updates
+      SET title = ${body.title},
+          category = ${body.category},
+          week_label = ${body.week_label},
+          effective_date = ${body.effective_date},
+          previous_rule = ${body.previous_rule || ''},
+          new_rule = ${body.new_rule},
+          example_scenario = ${body.example_scenario || ''},
+          updated_at = NOW()
+      WHERE id = ${updateId}
+      RETURNING id, title, category, week_label, effective_date,
+                previous_rule, new_rule, example_scenario, created_by, created_at, updated_at
+    `;
+
+    if (rows.length === 0) {
+        return c.json({ error: 'Update not found' }, 404);
+    }
+
+    return c.json({ update: rows[0] });
 });
 
 // Delete a calibration / SOP update (Manager & Admin only)

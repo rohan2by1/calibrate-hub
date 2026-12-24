@@ -49,6 +49,22 @@ export const api = {
       method: 'POST',
       body: JSON.stringify(payload),
     }),
+  updateCalibration: (
+    updateId: string,
+    payload: {
+      title: string;
+      category: UpdateCategory;
+      effective_date: string;
+      week_label: string;
+      previous_rule: string;
+      new_rule: string;
+      example_scenario: string;
+    }
+  ) =>
+    request<{ update: CalibrationUpdate }>(`/api/updates/${updateId}`, {
+      method: 'PATCH',
+      body: JSON.stringify(payload),
+    }),
   getAgents: () => request<{ agents: TeamAckMember[] }>('/api/agents'),
   addRecipients: (updateId: string, userIds: string[]) =>
     request<{ ok: boolean }>(`/api/updates/${updateId}/recipients`, {

@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { Trash2 } from 'lucide-react';
+import { Pencil, Trash2 } from 'lucide-react';
 import { categoryLabel, escapeHtml, formatDate, formatDateTime, highlightHtml } from '../lib/format';
 import type { AckResponse, BaseRole, CalibrationUpdate } from '../types';
 
@@ -9,10 +9,11 @@ interface Props {
   baseRole: BaseRole;
   ackData: AckResponse | null;
   onAcknowledge: () => void;
+  onEdit: (update: CalibrationUpdate) => void;
   onDelete: (id: string) => Promise<void>;
 }
 
-export function UpdateViewer({ update, search, baseRole, ackData, onAcknowledge, onDelete }: Props) {
+export function UpdateViewer({ update, search, baseRole, ackData, onAcknowledge, onEdit, onDelete }: Props) {
   const [confirmDelete, setConfirmDelete] = useState(false);
   const [deleting, setDeleting] = useState(false);
 
@@ -29,6 +30,7 @@ export function UpdateViewer({ update, search, baseRole, ackData, onAcknowledge,
   }
 
   const showAgentFooter = baseRole === 'agent' && ackData?.scope === 'self';
+  const canEdit = baseRole !== 'agent';
   const isManager = baseRole === 'manager' || baseRole === 'admin';
 
   async function handleConfirmDelete() {
@@ -67,38 +69,56 @@ export function UpdateViewer({ update, search, baseRole, ackData, onAcknowledge,
                     </span>
                   </>
                 )}
+                {update.updated_at && (
+                  <span className="text-xs font-medium px-2 py-0.5 rounded-md border" style={{ background: 'var(--accent-sand-bg)', borderColor: '#e5d4ae', color: '#8a6d36' }}>
+                    Edited {formatDateTime(update.updated_at)}
+                  </span>
+                )}
               </div>
-              {isManager && (
+              {(canEdit || isManager) && (
                 <div className="flex items-center gap-1.5 shrink-0">
-                  {confirmDelete ? (
-                    <>
-                      <button
-                        onClick={() => setConfirmDelete(false)}
-                        disabled={deleting}
-                        className="rounded-lg border px-2.5 py-1 text-[11px] font-medium transition hover:bg-[#e5e4df]"
-                        style={{ borderColor: 'var(--border-strong)', color: 'var(--text-secondary)', background: 'var(--bg-elevated)' }}
-                      >
-                        Cancel
-                      </button>
-                      <button
-                        onClick={handleConfirmDelete}
-                        disabled={deleting}
-                        className="rounded-lg px-2.5 py-1 text-[11px] font-medium text-white transition hover:opacity-95 disabled:opacity-60"
-                        style={{ background: 'var(--accent-clay)' }}
-                      >
-                        {deleting ? 'Deleting…' : 'Confirm Delete'}
-                      </button>
-                    </>
-                  ) : (
+                  {canEdit && !confirmDelete && (
                     <button
-                      onClick={() => setConfirmDelete(true)}
-                      className="flex items-center gap-1 rounded-lg border px-2.5 py-1 text-[11px] font-medium transition hover:opacity-90"
-                      style={{ borderColor: '#e6d2ce', background: 'var(--accent-clay-bg)', color: 'var(--accent-clay)' }}
-                      title="Delete this calibration update"
+                      onClick={() => onEdit(update)}
+                      className="flex items-center gap-1 rounded-lg border px-2.5 py-1 text-[11px] font-medium transition hover:bg-[#f5f5f2]"
+                      style={{ borderColor: 'var(--border-strong)', background: 'var(--bg-elevated)', color: 'var(--text-secondary)' }}
+                      title="Edit this calibration update"
                     >
-                      <Trash2 className="w-3 h-3" />
-                      Delete
+                      <Pencil className="w-3 h-3" />
+                      Edit
                     </button>
+                  )}
+                  {isManager && (
+                    confirmDelete ? (
+                      <>
+                        <button
+                          onClick={() => setConfirmDelete(false)}
+                          disabled={deleting}
+                          className="rounded-lg border px-2.5 py-1 text-[11px] font-medium transition hover:bg-[#e5e4df]"
+                          style={{ borderColor: 'var(--border-strong)', color: 'var(--text-secondary)', background: 'var(--bg-elevated)' }}
+                        >
+                          Cancel
+                        </button>
+                        <button
+                          onClick={handleConfirmDelete}
+                          disabled={deleting}
+                          className="rounded-lg px-2.5 py-1 text-[11px] font-medium text-white transition hover:opacity-95 disabled:opacity-60"
+                          style={{ background: 'var(--accent-clay)' }}
+                        >
+                          {deleting ? 'Deleting…' : 'Confirm Delete'}
+                        </button>
+                      </>
+                    ) : (
+                      <button
+                        onClick={() => setConfirmDelete(true)}
+                        className="flex items-center gap-1 rounded-lg border px-2.5 py-1 text-[11px] font-medium transition hover:opacity-90"
+                        style={{ borderColor: '#e6d2ce', background: 'var(--accent-clay-bg)', color: 'var(--accent-clay)' }}
+                        title="Delete this calibration update"
+                      >
+                        <Trash2 className="w-3 h-3" />
+                        Delete
+                      </button>
+                    )
                   )}
                 </div>
               )}

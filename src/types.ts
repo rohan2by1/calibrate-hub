@@ -43,6 +43,7 @@ export interface CalibrationUpdate {
   example_scenario: string;
   created_by: string | null;
   created_at: string;
+  updated_at?: string | null;
 }
 
 export interface SelfAckResponse {

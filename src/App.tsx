@@ -18,6 +18,7 @@ export default function App() {
   const [category, setCategory] = useState('all');
   const [ackData, setAckData] = useState<AckResponse | null>(null);
   const [modalOpen, setModalOpen] = useState(false);
+  const [editingUpdate, setEditingUpdate] = useState<CalibrationUpdate | null>(null);
   const [teamModalOpen, setTeamModalOpen] = useState(false);
 
   useEffect(() => {
@@ -120,7 +121,10 @@ export default function App() {
     <div className="h-screen flex flex-col overflow-hidden antialiased">
       <TopBar
         user={user}
-        onNewUpdate={() => setModalOpen(true)}
+        onNewUpdate={() => {
+          setEditingUpdate(null);
+          setModalOpen(true);
+        }}
         onManageTeam={() => setTeamModalOpen(true)}
         onLogout={handleLogout}
       />
@@ -140,6 +144,10 @@ export default function App() {
           baseRole={user.base_role}
           ackData={ackData}
           onAcknowledge={handleAcknowledge}
+          onEdit={(u) => {
+            setEditingUpdate(u);
+            setModalOpen(true);
+          }}
           onDelete={handleDeleteUpdate}
         />
         <CompliancePanel
@@ -154,9 +162,17 @@ export default function App() {
       </div>
       <NewUpdateModal
         open={modalOpen}
-        onClose={() => setModalOpen(false)}
-        onCreated={(u) => {
-          setUpdates((prev) => [u, ...prev]);
+        editingUpdate={editingUpdate}
+        onClose={() => {
+          setModalOpen(false);
+          setEditingUpdate(null);
+        }}
+        onSaved={(u, isEdit) => {
+          if (isEdit) {
+            setUpdates((prev) => prev.map((item) => (item.id === u.id ? u : item)));
+          } else {
+            setUpdates((prev) => [u, ...prev]);
+          }
           setSelectedId(u.id);
         }}
       />

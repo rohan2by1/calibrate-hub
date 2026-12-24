@@ -5,11 +5,13 @@ import type { CalibrationUpdate, TeamAckMember, UpdateCategory } from '../types'
 
 interface Props {
   open: boolean;
+  editingUpdate?: CalibrationUpdate | null;
   onClose: () => void;
-  onCreated: (update: CalibrationUpdate) => void;
+  onSaved: (update: CalibrationUpdate, isEdit: boolean) => void;
 }
 
-export function NewUpdateModal({ open, onClose, onCreated }: Props) {
+export function NewUpdateModal({ open, editingUpdate = null, onClose, onSaved }: Props) {
+  const isEdit = !!editingUpdate;
   const [title, setTitle] = useState('');
   const [category, setCategory] = useState<UpdateCategory>('calibration');
   const [effectiveDate, setEffectiveDate] = useState(() => new Date().toISOString().slice(0, 10));
@@ -29,13 +31,37 @@ export function NewUpdateModal({ open, onClose, onCreated }: Props) {
     if (!open) return;
     setError('');
     setAgentQuery('');
-    setSelectedIds([]);
-    setLoadingAgents(true);
-    api.getAgents()
-      .then((res) => setAgents(res.agents))
-      .catch((err) => setError(err instanceof Error ? err.message : 'Failed to load users'))
-      .finally(() => setLoadingAgents(false));
-  }, [open]);
+
+    if (editingUpdate) {
+      setTitle(editingUpdate.title);
+      setCategory(editingUpdate.category);
+      setEffectiveDate(String(editingUpdate.effective_date).slice(0, 10));
+      setWeekLabel(editingUpdate.week_label);
+      setSelectedIds([]);
+      // Populate rich-text editors after render
+      requestAnimationFrame(() => {
+        if (prevRef.current) prevRef.current.innerHTML = editingUpdate.previous_rule || '';
+        if (newRef.current) newRef.current.innerHTML = editingUpdate.new_rule || '';
+        if (exRef.current) exRef.current.innerHTML = editingUpdate.example_scenario || '';
+      });
+    } else {
+      setTitle('');
+      setCategory('calibration');
+      setEffectiveDate(new Date().toISOString().slice(0, 10));
+      setWeekLabel('');
+      setSelectedIds([]);
+      requestAnimationFrame(() => {
+        if (prevRef.current) prevRef.current.innerHTML = '';
+        if (newRef.current) newRef.current.innerHTML = '';
+        if (exRef.current) exRef.current.innerHTML = '';
+      });
+      setLoadingAgents(true);
+      api.getAgents()
+        .then((res) => setAgents(res.agents))
+        .catch((err) => setError(err instanceof Error ? err.message : 'Failed to load users'))
+        .finally(() => setLoadingAgents(false));
+    }
+  }, [open, editingUpdate]);
 
   if (!open) return null;
 
@@ -77,14 +103,14 @@ export function NewUpdateModal({ open, onClose, onCreated }: Props) {
       setError('New Rule cannot be empty.');
       return;
     }
-    if (selectedIds.length === 0) {
+    if (!isEdit && selectedIds.length === 0) {
       setError('Please select at least one user to receive this calibration.');
       return;
     }
 
     setSaving(true);
     try {
-      const { update } = await api.createUpdate({
+      const commonPayload = {
         title: title.trim(),
         category,
         effective_date: effectiveDate,
@@ -92,15 +118,16 @@ export function NewUpdateModal({ open, onClose, onCreated }: Props) {
         previous_rule: prevRef.current?.innerHTML.trim() || '',
         new_rule: newRule,
         example_scenario: exRef.current?.innerHTML.trim() || '',
-        recipient_ids: selectedIds,
-      });
-      setTitle('');
-      setWeekLabel('');
-      setSelectedIds([]);
-      onCreated(update);
+      };
+
+      const { update } = editingUpdate
+        ? await api.updateCalibration(editingUpdate.id, commonPayload)
+        : await api.createUpdate({ ...commonPayload, recipient_ids: selectedIds });
+
+      onSaved(update, isEdit);
       onClose();
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Failed to publish update');
+      setError(err instanceof Error ? err.message : isEdit ? 'Failed to save changes' : 'Failed to publish update');
     } finally {
       setSaving(false);
     }
@@ -110,7 +137,16 @@ export function NewUpdateModal({ open, onClose, onCreated }: Props) {
     <div className="fixed inset-0 z-50 flex items-center justify-center p-4" style={{ background: 'rgba(34,37,42,0.35)', backdropFilter: 'blur(2px)' }}>
       <div className="w-full max-w-2xl max-h-[90vh] rounded-2xl border shadow-xl flex flex-col overflow-hidden" style={{ background: 'var(--bg-elevated)', borderColor: 'var(--border-subtle)' }}>
         <div className="px-5 py-4 border-b flex items-center justify-between" style={{ borderColor: 'var(--border-subtle)' }}>
-          <h2 className="text-sm font-semibold">Publish Calibration / SOP Update</h2>
+          <div>
+            <h2 className="text-sm font-semibold">
+              {isEdit ? 'Edit Calibration / SOP Update' : 'Publish Calibration / SOP Update'}
+            </h2>
+            {isEdit && (
+              <p className="text-[11px] mt-0.5" style={{ color: 'var(--text-muted)' }}>
+                Existing recipients and acknowledgments will be kept intact.
+              </p>
+            )}
+          </div>
           <button onClick={onClose} className="text-xs px-2 py-1 rounded hover:bg-[#f5f5f2]" style={{ color: 'var(--text-secondary)' }}>Close</button>
         </div>
 
@@ -173,88 +209,90 @@ export function NewUpdateModal({ open, onClose, onCreated }: Props) {
             <div ref={exRef} contentEditable data-placeholder="Add a concrete scenario and expected decision…" className="editor-surface rich-content rounded-lg border px-3 py-2 text-xs" style={{ borderColor: 'var(--border-strong)', background: 'var(--bg-surface)' }} />
           </div>
 
-          <div className="rounded-xl border p-3.5 space-y-2.5" style={{ background: 'var(--bg-surface)', borderColor: 'var(--border-subtle)' }}>
-            <div className="flex items-center justify-between gap-2 flex-wrap">
-              <div>
-                <div className="text-xs font-semibold" style={{ color: 'var(--text-primary)' }}>
-                  Recipients * <span className="font-normal" style={{ color: 'var(--text-muted)' }}>({selectedIds.length} of {agents.length} selected)</span>
+          {!isEdit && (
+            <div className="rounded-xl border p-3.5 space-y-2.5" style={{ background: 'var(--bg-surface)', borderColor: 'var(--border-subtle)' }}>
+              <div className="flex items-center justify-between gap-2 flex-wrap">
+                <div>
+                  <div className="text-xs font-semibold" style={{ color: 'var(--text-primary)' }}>
+                    Recipients * <span className="font-normal" style={{ color: 'var(--text-muted)' }}>({selectedIds.length} of {agents.length} selected)</span>
+                  </div>
+                  <p className="text-[11px]" style={{ color: 'var(--text-muted)' }}>Only selected agents will see this calibration update.</p>
                 </div>
-                <p className="text-[11px]" style={{ color: 'var(--text-muted)' }}>Only selected agents will see this calibration update.</p>
+                <div className="flex items-center gap-1.5">
+                  <button
+                    type="button"
+                    onClick={handleSelectAllToggle}
+                    disabled={agents.length === 0}
+                    className="rounded-lg border px-2.5 py-1 text-[11px] font-medium transition hover:bg-[#e5e4df] disabled:opacity-50"
+                    style={{ borderColor: 'var(--border-strong)', background: 'var(--bg-elevated)', color: 'var(--text-primary)' }}
+                  >
+                    {allSelected ? 'Deselect All' : 'Select All'}
+                  </button>
+                </div>
               </div>
-              <div className="flex items-center gap-1.5">
-                <button
-                  type="button"
-                  onClick={handleSelectAllToggle}
-                  disabled={agents.length === 0}
-                  className="rounded-lg border px-2.5 py-1 text-[11px] font-medium transition hover:bg-[#e5e4df] disabled:opacity-50"
-                  style={{ borderColor: 'var(--border-strong)', background: 'var(--bg-elevated)', color: 'var(--text-primary)' }}
-                >
-                  {allSelected ? 'Deselect All' : 'Select All'}
-                </button>
-              </div>
-            </div>
 
-            {agents.length > 4 && (
-              <input
-                type="text"
-                value={agentQuery}
-                onChange={(e) => setAgentQuery(e.target.value)}
-                placeholder="Filter by name, username, OHRID, team, or email…"
-                className="w-full rounded-lg border px-2.5 py-1.5 text-xs outline-none focus:border-[#3b4a54]"
-                style={{ background: 'var(--bg-elevated)', borderColor: 'var(--border-strong)' }}
-              />
-            )}
+              {agents.length > 4 && (
+                <input
+                  type="text"
+                  value={agentQuery}
+                  onChange={(e) => setAgentQuery(e.target.value)}
+                  placeholder="Filter by name, username, OHRID, team, or email…"
+                  className="w-full rounded-lg border px-2.5 py-1.5 text-xs outline-none focus:border-[#3b4a54]"
+                  style={{ background: 'var(--bg-elevated)', borderColor: 'var(--border-strong)' }}
+                />
+              )}
 
-            <div className="max-h-40 overflow-y-auto space-y-1 pr-1">
-              {loadingAgents ? (
-                <p className="text-xs py-2" style={{ color: 'var(--text-muted)' }}>Loading agents…</p>
-              ) : filteredAgents.length === 0 ? (
-                <p className="text-xs py-2" style={{ color: 'var(--text-muted)' }}>No matching agents found.</p>
-              ) : (
-                filteredAgents.map((a) => {
-                  const checked = selectedIds.includes(a.id);
-                  return (
-                    <label
-                      key={a.id}
-                      className="flex items-center justify-between gap-2 rounded-lg border px-2.5 py-1.5 cursor-pointer transition"
-                      style={{
-                        background: checked ? 'var(--accent-sage-bg)' : 'var(--bg-elevated)',
-                        borderColor: checked ? '#d2e0d9' : 'var(--border-subtle)',
-                      }}
-                    >
-                      <div className="flex items-center gap-2 min-w-0">
-                        <input
-                          type="checkbox"
-                          checked={checked}
-                          onChange={() => toggleAgent(a.id)}
-                          className="accent-[#4a6b5d]"
-                        />
-                        <div className="min-w-0">
-                          <div className="text-xs font-medium truncate">
-                            {a.name}{' '}
-                            <span className="font-normal text-[10px]" style={{ color: 'var(--text-muted)' }}>@{a.username}</span>
-                          </div>
-                          <div className="text-[10px] truncate" style={{ color: 'var(--text-muted)' }}>
-                            {a.ohrid ? `OHRID: ${a.ohrid} · ` : ''}{a.email}
+              <div className="max-h-40 overflow-y-auto space-y-1 pr-1">
+                {loadingAgents ? (
+                  <p className="text-xs py-2" style={{ color: 'var(--text-muted)' }}>Loading agents…</p>
+                ) : filteredAgents.length === 0 ? (
+                  <p className="text-xs py-2" style={{ color: 'var(--text-muted)' }}>No matching agents found.</p>
+                ) : (
+                  filteredAgents.map((a) => {
+                    const checked = selectedIds.includes(a.id);
+                    return (
+                      <label
+                        key={a.id}
+                        className="flex items-center justify-between gap-2 rounded-lg border px-2.5 py-1.5 cursor-pointer transition"
+                        style={{
+                          background: checked ? 'var(--accent-sage-bg)' : 'var(--bg-elevated)',
+                          borderColor: checked ? '#d2e0d9' : 'var(--border-subtle)',
+                        }}
+                      >
+                        <div className="flex items-center gap-2 min-w-0">
+                          <input
+                            type="checkbox"
+                            checked={checked}
+                            onChange={() => toggleAgent(a.id)}
+                            className="accent-[#4a6b5d]"
+                          />
+                          <div className="min-w-0">
+                            <div className="text-xs font-medium truncate">
+                              {a.name}{' '}
+                              <span className="font-normal text-[10px]" style={{ color: 'var(--text-muted)' }}>@{a.username}</span>
+                            </div>
+                            <div className="text-[10px] truncate" style={{ color: 'var(--text-muted)' }}>
+                              {a.ohrid ? `OHRID: ${a.ohrid} · ` : ''}{a.email}
+                            </div>
                           </div>
                         </div>
-                      </div>
-                      <span className="text-[10px] font-medium px-2 py-0.5 rounded-full shrink-0" style={{ background: 'var(--bg-canvas)', color: 'var(--text-secondary)' }}>
-                        {a.team}
-                      </span>
-                    </label>
-                  );
-                })
-              )}
+                        <span className="text-[10px] font-medium px-2 py-0.5 rounded-full shrink-0" style={{ background: 'var(--bg-canvas)', color: 'var(--text-secondary)' }}>
+                          {a.team}
+                        </span>
+                      </label>
+                    );
+                  })
+                )}
+              </div>
             </div>
-          </div>
+          )}
 
           {error && <p className="text-xs rounded-lg px-3 py-2" style={{ background: 'var(--accent-clay-bg)', color: 'var(--accent-clay)' }}>{error}</p>}
 
           <div className="flex justify-end gap-2 pt-2 border-t" style={{ borderColor: 'var(--border-subtle)' }}>
             <button type="button" onClick={onClose} className="rounded-lg border px-3.5 py-2 text-xs font-medium" style={{ borderColor: 'var(--border-strong)', color: 'var(--text-secondary)' }}>Cancel</button>
             <button type="submit" disabled={saving} className="rounded-lg px-4 py-2 text-xs font-medium text-white disabled:opacity-60" style={{ background: 'var(--accent-slate)' }}>
-              {saving ? 'Publishing…' : 'Publish Update'}
+              {saving ? (isEdit ? 'Saving…' : 'Publishing…') : (isEdit ? 'Save Changes' : 'Publish Update')}
             </button>
           </div>
         </form>
