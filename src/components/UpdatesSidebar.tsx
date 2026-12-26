@@ -1,5 +1,6 @@
 import { useEffect, useRef } from 'react';
-import { categoryLabel, escapeHtml, formatDate, formatDateTime, highlightHtml, stripHtml } from '../lib/format';
+import { Lock } from 'lucide-react';
+import { categoryLabel, escapeHtml, formatDate, formatDateTime, highlightHtml, isEmptyOrNA, stripHtml, stripUrls } from '../lib/format';
 import type { CalibrationUpdate } from '../types';
 
 const CATEGORIES = [
@@ -37,7 +38,10 @@ export function UpdatesSidebar({
   }, []);
 
   const grouped = updates.reduce<Record<string, CalibrationUpdate[]>>((acc, u) => {
-    (acc[u.week_label] ||= []).push(u);
+    const label = u.year && u.week_number
+      ? `Week ${u.week_number} · ${u.year}`
+      : u.week_label;
+    (acc[label] ||= []).push(u);
     return acc;
   }, {});
 
@@ -88,7 +92,13 @@ export function UpdatesSidebar({
               <div className="space-y-1">
                 {items.map((u) => {
                   const active = u.id === selectedId;
-                  const snippet = stripHtml(u.new_rule).slice(0, 88);
+                  const snippet = stripUrls(stripHtml(u.new_rule)).slice(0, 88);
+                  const hasProtected =
+                    !isEmptyOrNA(u.case_id) ||
+                    !isEmptyOrNA(u.tracking_id) ||
+                    !isEmptyOrNA(u.uow_id) ||
+                    !isEmptyOrNA(u.issue_yoda) ||
+                    !isEmptyOrNA(u.resolution_yoda);
                   return (
                     <button
                       key={u.id}
@@ -100,16 +110,23 @@ export function UpdatesSidebar({
                       }}
                     >
                       <div className="flex items-center justify-between gap-2 mb-1">
-                        <span className="text-[10px] font-medium px-1.5 py-0.5 rounded" style={{ background: 'var(--bg-canvas)', color: 'var(--text-secondary)' }}>
-                          {categoryLabel(u.category)}
-                        </span>
-                        <span className="text-[10px] font-bold" style={{ color: 'var(--text-primary)' }}>
+                        <div className="flex items-center gap-1 min-w-0">
+                          <span className="text-[10px] font-medium px-1.5 py-0.5 rounded shrink-0" style={{ background: 'var(--bg-canvas)', color: 'var(--text-secondary)' }}>
+                            {categoryLabel(u.category)}
+                          </span>
+                          {u.marketplace && (
+                            <span className="text-[10px] font-bold px-1.5 py-0.5 rounded shrink-0" style={{ background: '#e9edf0', color: '#3b4a54' }}>
+                              {u.marketplace}
+                            </span>
+                          )}
+                        </div>
+                        <span className="text-[10px] font-bold shrink-0" style={{ color: 'var(--text-primary)' }}>
                           {formatDate(u.effective_date)}
                         </span>
                       </div>
                       <div
                         className="text-xs font-medium leading-snug mb-0.5"
-                        dangerouslySetInnerHTML={{ __html: highlightHtml(escapeHtml(u.title), search) }}
+                        dangerouslySetInnerHTML={{ __html: highlightHtml(escapeHtml(stripUrls(u.title)), search) }}
                       />
                       <div
                         className="text-[11px] leading-snug mb-1"
@@ -118,11 +135,23 @@ export function UpdatesSidebar({
                           __html: highlightHtml(escapeHtml(snippet) + (snippet.length >= 88 ? '…' : ''), search),
                         }}
                       />
-                      {u.created_at && (
-                        <div className="text-[10px] font-medium" style={{ color: 'var(--text-secondary)' }}>
-                          Posted {formatDateTime(u.created_at)}
-                        </div>
-                      )}
+                      <div className="flex items-center justify-between gap-2">
+                        {u.created_at ? (
+                          <div className="text-[10px] font-medium" style={{ color: 'var(--text-secondary)' }}>
+                            Posted {formatDateTime(u.created_at)}
+                          </div>
+                        ) : <span />}
+                        {hasProtected && (
+                          <span
+                            className="inline-flex items-center gap-0.5 text-[9px] font-medium px-1.5 py-0.5 rounded border shrink-0"
+                            style={{ borderColor: 'var(--border-subtle)', color: 'var(--text-muted)', background: 'var(--bg-surface)' }}
+                            title="Contains blur-protected IDs / links"
+                          >
+                            <Lock className="w-2.5 h-2.5" />
+                            Hidden IDs
+                          </span>
+                        )}
+                      </div>
                     </button>
                   );
                 })}

@@ -1,6 +1,16 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useState, type MouseEvent } from 'react';
 import { Pencil, Trash2 } from 'lucide-react';
-import { categoryLabel, escapeHtml, formatDate, formatDateTime, highlightHtml } from '../lib/format';
+import {
+  categoryLabel,
+  escapeHtml,
+  formatDate,
+  formatDateTime,
+  highlightHtml,
+  isEmptyOrNA,
+  maskLinksInHtml,
+  stripHtml,
+} from '../lib/format';
+import { SensitiveField } from './SensitiveField';
 import type { AckResponse, BaseRole, CalibrationUpdate } from '../types';
 
 interface Props {
@@ -44,18 +54,59 @@ export function UpdateViewer({ update, search, baseRole, ackData, onAcknowledge,
     }
   }
 
+  // Delegated click handler so any inline link inside Issue/Comments/Resolution
+  // reveals only when clicked, and never exposes URLs directly before clicking.
+  function handleMaskedLinkClick(e: MouseEvent<HTMLDivElement>) {
+    const target = (e.target as HTMLElement).closest('.masked-inline-link') as HTMLElement | null;
+    if (!target) return;
+    if ((e.target as HTMLElement).tagName === 'A') return;
+    const url = target.getAttribute('data-url') || '';
+    const isRevealed = target.getAttribute('data-revealed') === 'true';
+    if (!isRevealed) {
+      e.preventDefault();
+      target.setAttribute('data-revealed', 'true');
+      const a = document.createElement('a');
+      a.href = url;
+      a.target = '_blank';
+      a.rel = 'noopener noreferrer';
+      a.textContent = url;
+      target.innerHTML = '';
+      target.appendChild(a);
+    }
+  }
+
+  const renderRichHtml = (rawHtml: string) =>
+    highlightHtml(maskLinksInHtml(rawHtml), search);
+
+  const hasComments = !isEmptyOrNA(stripHtml(update.comments || ''));
+  const hasExample = !isEmptyOrNA(stripHtml(update.example_scenario || ''));
+  const hasExcelIds =
+    !isEmptyOrNA(update.case_id) ||
+    !isEmptyOrNA(update.tracking_id) ||
+    !isEmptyOrNA(update.uow_id);
+  const weekDisplay =
+    update.year && update.week_number
+      ? `Year ${update.year} · Week ${update.week_number}`
+      : update.week_label;
+
   return (
     <main className="flex-1 flex flex-col min-w-0 min-h-0" style={{ background: 'var(--bg-canvas)' }}>
-      <div className="flex-1 overflow-y-auto p-6">
+      <div className="flex-1 overflow-y-auto p-6" onClick={handleMaskedLinkClick}>
         <div className="max-w-3xl mx-auto space-y-5">
+          {/* Header */}
           <div>
-            <div className="flex items-center justify-between gap-3 mb-2">
+            <div className="flex items-start justify-between gap-3 mb-2">
               <div className="flex items-center gap-2 flex-wrap">
                 <span className="text-[11px] font-medium px-2 py-0.5 rounded-full border" style={{ background: 'var(--bg-elevated)', borderColor: 'var(--border-subtle)', color: 'var(--text-secondary)' }}>
                   {categoryLabel(update.category)}
                 </span>
+                {update.marketplace && (
+                  <span className="text-[11px] font-bold px-2 py-0.5 rounded-full" style={{ background: '#3b4a54', color: '#ffffff' }}>
+                    {update.marketplace}
+                  </span>
+                )}
                 <span className="text-xs font-bold" style={{ color: 'var(--text-primary)' }}>
-                  {update.week_label}
+                  {weekDisplay}
                 </span>
                 <span className="text-xs" style={{ color: 'var(--border-strong)' }}>·</span>
                 <span className="text-xs font-bold" style={{ color: 'var(--text-primary)' }}>
@@ -75,6 +126,7 @@ export function UpdateViewer({ update, search, baseRole, ackData, onAcknowledge,
                   </span>
                 )}
               </div>
+
               {(canEdit || isManager) && (
                 <div className="flex items-center gap-1.5 shrink-0">
                   {canEdit && !confirmDelete && (
@@ -123,39 +175,80 @@ export function UpdateViewer({ update, search, baseRole, ackData, onAcknowledge,
                 </div>
               )}
             </div>
+
             <h1
               className="text-xl font-semibold tracking-tight"
               dangerouslySetInnerHTML={{ __html: highlightHtml(escapeHtml(update.title), search) }}
             />
           </div>
 
-          <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-            <div className="rounded-xl border p-4" style={{ background: 'var(--accent-clay-bg)', borderColor: '#e6d2ce' }}>
-              <div className="text-[11px] font-semibold uppercase tracking-wider mb-2" style={{ color: 'var(--accent-clay)' }}>Previous Rule</div>
-              <div
-                className="rich-content text-xs leading-relaxed"
-                dangerouslySetInnerHTML={{
-                  __html: update.previous_rule
-                    ? highlightHtml(update.previous_rule, search)
-                    : '<span style="color: var(--text-muted);">No previous rule recorded.</span>',
-                }}
-              />
+          {/* Protected Reference Identifiers (Case ID, Tracking ID, UOW ID) */}
+          {hasExcelIds && (
+            <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+              <SensitiveField label="Case ID" value={update.case_id} resetKey={update.id} />
+              <SensitiveField label="Tracking ID" value={update.tracking_id} resetKey={update.id} />
+              <SensitiveField label="UOW ID" value={update.uow_id} resetKey={update.id} />
             </div>
-            <div className="rounded-xl border p-4" style={{ background: 'var(--accent-sage-bg)', borderColor: '#d2e0d9' }}>
-              <div className="text-[11px] font-semibold uppercase tracking-wider mb-2" style={{ color: 'var(--accent-sage)' }}>New Rule</div>
-              <div
-                className="rich-content text-xs leading-relaxed"
-                dangerouslySetInnerHTML={{ __html: highlightHtml(update.new_rule, search) }}
-              />
+          )}
+
+          {/* Issue Card + Issue YODA Link */}
+          <div className="rounded-xl border p-4 space-y-3" style={{ background: 'var(--accent-clay-bg)', borderColor: '#e6d2ce' }}>
+            <div className="text-[11px] font-semibold uppercase tracking-wider" style={{ color: 'var(--accent-clay)' }}>
+              Issue
             </div>
+            <div
+              className="rich-content text-xs leading-relaxed"
+              dangerouslySetInnerHTML={{
+                __html: update.previous_rule
+                  ? renderRichHtml(update.previous_rule)
+                  : '<span style="color: var(--text-muted);">No issue recorded.</span>',
+              }}
+            />
+            {!isEmptyOrNA(update.issue_yoda) && (
+              <div className="pt-2 border-t" style={{ borderColor: '#e6d2ce' }}>
+                <SensitiveField label="YODA Link (Issue)" value={update.issue_yoda} isLink resetKey={update.id} compact />
+              </div>
+            )}
           </div>
 
-          {update.example_scenario && (
-            <div className="rounded-xl border p-4" style={{ background: 'var(--bg-elevated)', borderColor: 'var(--border-subtle)' }}>
-              <div className="text-[11px] font-semibold uppercase tracking-wider mb-2" style={{ color: 'var(--text-secondary)' }}>Example Scenario</div>
+          {/* Comments Card (if provided) */}
+          {hasComments && (
+            <div className="rounded-xl border p-4 space-y-2" style={{ background: 'var(--bg-elevated)', borderColor: 'var(--border-subtle)' }}>
+              <div className="text-[11px] font-semibold uppercase tracking-wider" style={{ color: 'var(--text-secondary)' }}>
+                Comments
+              </div>
               <div
                 className="rich-content text-xs leading-relaxed"
-                dangerouslySetInnerHTML={{ __html: highlightHtml(update.example_scenario, search) }}
+                dangerouslySetInnerHTML={{ __html: renderRichHtml(update.comments!) }}
+              />
+            </div>
+          )}
+
+          {/* Resolution Card + Resolution Yoda Link */}
+          <div className="rounded-xl border p-4 space-y-3" style={{ background: 'var(--accent-sage-bg)', borderColor: '#d2e0d9' }}>
+            <div className="text-[11px] font-semibold uppercase tracking-wider" style={{ color: 'var(--accent-sage)' }}>
+              Resolution
+            </div>
+            <div
+              className="rich-content text-xs leading-relaxed"
+              dangerouslySetInnerHTML={{ __html: renderRichHtml(update.new_rule) }}
+            />
+            {!isEmptyOrNA(update.resolution_yoda) && (
+              <div className="pt-2 border-t" style={{ borderColor: '#d2e0d9' }}>
+                <SensitiveField label="Yoda Link (Resolution)" value={update.resolution_yoda} isLink resetKey={update.id} compact />
+              </div>
+            )}
+          </div>
+
+          {/* Legacy Example Scenario Card (only shown when non-empty) */}
+          {hasExample && (
+            <div className="rounded-xl border p-4 space-y-2" style={{ background: 'var(--bg-elevated)', borderColor: 'var(--border-subtle)' }}>
+              <div className="text-[11px] font-semibold uppercase tracking-wider" style={{ color: 'var(--text-secondary)' }}>
+                Example Scenario
+              </div>
+              <div
+                className="rich-content text-xs leading-relaxed"
+                dangerouslySetInnerHTML={{ __html: renderRichHtml(update.example_scenario) }}
               />
             </div>
           )}

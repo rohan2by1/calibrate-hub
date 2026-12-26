@@ -38,6 +38,15 @@ export interface CalibrationUpdate {
   category: UpdateCategory;
   week_label: string;
   effective_date: string;
+  year?: number | null;
+  week_number?: number | null;
+  case_id?: string;
+  marketplace?: string;
+  tracking_id?: string;
+  issue_yoda?: string;
+  comments?: string;
+  resolution_yoda?: string;
+  uow_id?: string;
   previous_rule: string;
   new_rule: string;
   example_scenario: string;

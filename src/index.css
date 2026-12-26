@@ -55,3 +55,32 @@ mark.search-hl {
   color: var(--text-muted);
   pointer-events: none;
 }
+
+.masked-inline-link {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.25rem;
+  font-size: 0.7rem;
+  font-weight: 500;
+  padding: 0.1rem 0.5rem;
+  border-radius: 9999px;
+  border: 1px dashed var(--border-strong);
+  background: var(--bg-canvas);
+  color: var(--accent-slate);
+  cursor: pointer;
+  vertical-align: middle;
+  transition: background-color 120ms ease;
+}
+.masked-inline-link:hover {
+  background: #eae9e3;
+}
+.masked-inline-link[data-revealed="true"] {
+  border-style: solid;
+  border-color: #c9d7d0;
+  background: #ffffff;
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+}
+.masked-inline-link a {
+  text-decoration: underline;
+  color: var(--accent-slate);
+}

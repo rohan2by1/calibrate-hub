@@ -201,6 +201,8 @@ app.get('/api/updates', requireAuth, async (c) => {
 
     const rows = await sql`
       SELECT id, title, category, week_label, effective_date,
+             year, week_number, case_id, marketplace, tracking_id,
+             issue_yoda, comments, resolution_yoda, uow_id,
              previous_rule, new_rule, example_scenario, created_by, created_at, updated_at
       FROM updates u
       WHERE
@@ -217,11 +219,19 @@ app.get('/api/updates', requireAuth, async (c) => {
           OR u.title ILIKE ${'%' + q + '%'}
           OR u.previous_rule ILIKE ${'%' + q + '%'}
           OR u.new_rule ILIKE ${'%' + q + '%'}
+          OR u.comments ILIKE ${'%' + q + '%'}
+          OR u.marketplace ILIKE ${'%' + q + '%'}
+          OR u.case_id ILIKE ${'%' + q + '%'}
+          OR u.tracking_id ILIKE ${'%' + q + '%'}
+          OR u.uow_id ILIKE ${'%' + q + '%'}
+          OR u.week_label ILIKE ${'%' + q + '%'}
           OR u.example_scenario ILIKE ${'%' + q + '%'}
           OR similarity(u.new_rule, ${q}) > 0.15
         )
       ORDER BY
         CASE WHEN ${hasQuery} AND u.title ILIKE ${'%' + q + '%'} THEN 1 ELSE 2 END,
+        COALESCE(u.year, EXTRACT(YEAR FROM u.effective_date)::int) DESC,
+        COALESCE(u.week_number, EXTRACT(WEEK FROM u.effective_date)::int) DESC,
         u.effective_date DESC,
         u.created_at DESC
       LIMIT 100
@@ -252,6 +262,15 @@ app.post('/api/updates', requireAuth, requirePublisher, async (c) => {
         category: 'calibration' | 'sop_change' | 'edge_case';
         week_label: string;
         effective_date: string;
+        year?: number | null;
+        week_number?: number | null;
+        case_id?: string;
+        marketplace?: string;
+        tracking_id?: string;
+        issue_yoda?: string;
+        comments?: string;
+        resolution_yoda?: string;
+        uow_id?: string;
         previous_rule: string;
         new_rule: string;
         example_scenario?: string;
@@ -270,17 +289,27 @@ app.post('/api/updates', requireAuth, requirePublisher, async (c) => {
         return c.json({ error: 'Please select at least one user to receive this calibration' }, 400);
     }
 
+    const yearVal = Number.isFinite(Number(body.year)) && Number(body.year) > 0 ? Number(body.year) : null;
+    const weekVal = Number.isFinite(Number(body.week_number)) && Number(body.week_number) > 0 ? Number(body.week_number) : null;
+
     const sql = neon(c.env.DATABASE_URL);
     const rows = await sql`
       INSERT INTO updates (
         title, category, week_label, effective_date,
+        year, week_number, case_id, marketplace, tracking_id,
+        issue_yoda, comments, resolution_yoda, uow_id,
         previous_rule, new_rule, example_scenario, created_by
       )
       VALUES (
-        ${body.title}, ${body.category}, ${body.week_label}, ${body.effective_date},
+        ${body.title.trim()}, ${body.category}, ${body.week_label.trim()}, ${body.effective_date},
+        ${yearVal}, ${weekVal}, ${(body.case_id || '').trim()}, ${(body.marketplace || '').trim().toUpperCase()}, ${(body.tracking_id || '').trim()},
+        ${(body.issue_yoda || '').trim()}, ${body.comments || ''}, ${(body.resolution_yoda || '').trim()}, ${(body.uow_id || '').trim()},
         ${body.previous_rule || ''}, ${body.new_rule}, ${body.example_scenario || ''}, ${user.id}
       )
-      RETURNING *
+      RETURNING id, title, category, week_label, effective_date,
+                year, week_number, case_id, marketplace, tracking_id,
+                issue_yoda, comments, resolution_yoda, uow_id,
+                previous_rule, new_rule, example_scenario, created_by, created_at, updated_at
     `;
 
     const created = rows[0];
@@ -304,6 +333,15 @@ app.patch('/api/updates/:id', requireAuth, requirePublisher, async (c) => {
         category: 'calibration' | 'sop_change' | 'edge_case';
         week_label: string;
         effective_date: string;
+        year?: number | null;
+        week_number?: number | null;
+        case_id?: string;
+        marketplace?: string;
+        tracking_id?: string;
+        issue_yoda?: string;
+        comments?: string;
+        resolution_yoda?: string;
+        uow_id?: string;
         previous_rule: string;
         new_rule: string;
         example_scenario?: string;
@@ -313,19 +351,33 @@ app.patch('/api/updates/:id', requireAuth, requirePublisher, async (c) => {
         return c.json({ error: 'Missing required fields' }, 400);
     }
 
+    const yearVal = Number.isFinite(Number(body.year)) && Number(body.year) > 0 ? Number(body.year) : null;
+    const weekVal = Number.isFinite(Number(body.week_number)) && Number(body.week_number) > 0 ? Number(body.week_number) : null;
+
     const sql = neon(c.env.DATABASE_URL);
     const rows = await sql`
       UPDATE updates
-      SET title = ${body.title},
+      SET title = ${body.title.trim()},
           category = ${body.category},
-          week_label = ${body.week_label},
+          week_label = ${body.week_label.trim()},
           effective_date = ${body.effective_date},
+          year = ${yearVal},
+          week_number = ${weekVal},
+          case_id = ${(body.case_id || '').trim()},
+          marketplace = ${(body.marketplace || '').trim().toUpperCase()},
+          tracking_id = ${(body.tracking_id || '').trim()},
+          issue_yoda = ${(body.issue_yoda || '').trim()},
+          comments = ${body.comments || ''},
+          resolution_yoda = ${(body.resolution_yoda || '').trim()},
+          uow_id = ${(body.uow_id || '').trim()},
           previous_rule = ${body.previous_rule || ''},
           new_rule = ${body.new_rule},
           example_scenario = ${body.example_scenario || ''},
           updated_at = NOW()
       WHERE id = ${updateId}
       RETURNING id, title, category, week_label, effective_date,
+                year, week_number, case_id, marketplace, tracking_id,
+                issue_yoda, comments, resolution_yoda, uow_id,
                 previous_rule, new_rule, example_scenario, created_by, created_at, updated_at
     `;
 

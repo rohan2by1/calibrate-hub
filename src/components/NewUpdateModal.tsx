@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState, type FormEvent } from 'react';
+import { Lock } from 'lucide-react';
 import { api } from '../lib/api';
-import { stripHtml } from '../lib/format';
+import { getIsoWeek, stripHtml } from '../lib/format';
 import type { CalibrationUpdate, TeamAckMember, UpdateCategory } from '../types';
 
 interface Props {
@@ -10,12 +11,24 @@ interface Props {
   onSaved: (update: CalibrationUpdate, isEdit: boolean) => void;
 }
 
+const MARKETPLACES = ['US', 'UK', 'DE', 'FR', 'IT', 'ES', 'CA', 'IN', 'JP', 'AU', 'MX', 'AE', 'SG'];
+
 export function NewUpdateModal({ open, editingUpdate = null, onClose, onSaved }: Props) {
   const isEdit = !!editingUpdate;
+  const today = new Date().toISOString().slice(0, 10);
+  const initialWeek = getIsoWeek(today);
+
   const [title, setTitle] = useState('');
   const [category, setCategory] = useState<UpdateCategory>('calibration');
-  const [effectiveDate, setEffectiveDate] = useState(() => new Date().toISOString().slice(0, 10));
-  const [weekLabel, setWeekLabel] = useState('');
+  const [effectiveDate, setEffectiveDate] = useState(today);
+  const [year, setYear] = useState<string>(String(initialWeek.year));
+  const [weekNumber, setWeekNumber] = useState<string>(String(initialWeek.week));
+  const [marketplace, setMarketplace] = useState('US');
+  const [caseId, setCaseId] = useState('');
+  const [trackingId, setTrackingId] = useState('');
+  const [uowId, setUowId] = useState('');
+  const [issueYoda, setIssueYoda] = useState('');
+  const [resolutionYoda, setResolutionYoda] = useState('');
   const [agents, setAgents] = useState<TeamAckMember[]>([]);
   const [selectedIds, setSelectedIds] = useState<string[]>([]);
   const [agentQuery, setAgentQuery] = useState('');
@@ -23,9 +36,9 @@ export function NewUpdateModal({ open, editingUpdate = null, onClose, onSaved }:
   const [error, setError] = useState('');
   const [saving, setSaving] = useState(false);
 
-  const prevRef = useRef<HTMLDivElement>(null);
-  const newRef = useRef<HTMLDivElement>(null);
-  const exRef = useRef<HTMLDivElement>(null);
+  const issueRef = useRef<HTMLDivElement>(null);
+  const commentsRef = useRef<HTMLDivElement>(null);
+  const resolutionRef = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
     if (!open) return;
@@ -33,27 +46,44 @@ export function NewUpdateModal({ open, editingUpdate = null, onClose, onSaved }:
     setAgentQuery('');
 
     if (editingUpdate) {
+      const eff = String(editingUpdate.effective_date).slice(0, 10);
+      const iso = getIsoWeek(eff);
       setTitle(editingUpdate.title);
       setCategory(editingUpdate.category);
-      setEffectiveDate(String(editingUpdate.effective_date).slice(0, 10));
-      setWeekLabel(editingUpdate.week_label);
+      setEffectiveDate(eff);
+      setYear(String(editingUpdate.year || iso.year));
+      setWeekNumber(String(editingUpdate.week_number || iso.week));
+      setMarketplace(editingUpdate.marketplace || '');
+      setCaseId(editingUpdate.case_id || '');
+      setTrackingId(editingUpdate.tracking_id || '');
+      setUowId(editingUpdate.uow_id || '');
+      setIssueYoda(editingUpdate.issue_yoda || '');
+      setResolutionYoda(editingUpdate.resolution_yoda || '');
       setSelectedIds([]);
-      // Populate rich-text editors after render
       requestAnimationFrame(() => {
-        if (prevRef.current) prevRef.current.innerHTML = editingUpdate.previous_rule || '';
-        if (newRef.current) newRef.current.innerHTML = editingUpdate.new_rule || '';
-        if (exRef.current) exRef.current.innerHTML = editingUpdate.example_scenario || '';
+        if (issueRef.current) issueRef.current.innerHTML = editingUpdate.previous_rule || '';
+        if (commentsRef.current) commentsRef.current.innerHTML = editingUpdate.comments || '';
+        if (resolutionRef.current) resolutionRef.current.innerHTML = editingUpdate.new_rule || '';
       });
     } else {
+      const nowStr = new Date().toISOString().slice(0, 10);
+      const iso = getIsoWeek(nowStr);
       setTitle('');
       setCategory('calibration');
-      setEffectiveDate(new Date().toISOString().slice(0, 10));
-      setWeekLabel('');
+      setEffectiveDate(nowStr);
+      setYear(String(iso.year));
+      setWeekNumber(String(iso.week));
+      setMarketplace('US');
+      setCaseId('');
+      setTrackingId('');
+      setUowId('');
+      setIssueYoda('');
+      setResolutionYoda('');
       setSelectedIds([]);
       requestAnimationFrame(() => {
-        if (prevRef.current) prevRef.current.innerHTML = '';
-        if (newRef.current) newRef.current.innerHTML = '';
-        if (exRef.current) exRef.current.innerHTML = '';
+        if (issueRef.current) issueRef.current.innerHTML = '';
+        if (commentsRef.current) commentsRef.current.innerHTML = '';
+        if (resolutionRef.current) resolutionRef.current.innerHTML = '';
       });
       setLoadingAgents(true);
       api.getAgents()
@@ -88,19 +118,28 @@ export function NewUpdateModal({ open, editingUpdate = null, onClose, onSaved }:
   }
 
   function handleSelectAllToggle() {
-    if (allSelected) {
-      setSelectedIds([]);
-    } else {
-      setSelectedIds(agents.map((a) => a.id));
+    setSelectedIds(allSelected ? [] : agents.map((a) => a.id));
+  }
+
+  function handleEffectiveDateChange(val: string) {
+    setEffectiveDate(val);
+    if (!isEdit && /^\d{4}-\d{2}-\d{2}$/.test(val)) {
+      const iso = getIsoWeek(val);
+      setYear(String(iso.year));
+      setWeekNumber(String(iso.week));
     }
   }
 
   async function handleSubmit(e: FormEvent) {
     e.preventDefault();
     setError('');
-    const newRule = newRef.current?.innerHTML.trim() || '';
-    if (!stripHtml(newRule).trim()) {
-      setError('New Rule cannot be empty.');
+
+    const issueHtml = issueRef.current?.innerHTML.trim() || '';
+    const commentsHtml = commentsRef.current?.innerHTML.trim() || '';
+    const resolutionHtml = resolutionRef.current?.innerHTML.trim() || '';
+
+    if (!stripHtml(resolutionHtml).trim()) {
+      setError('Resolution cannot be empty.');
       return;
     }
     if (!isEdit && selectedIds.length === 0) {
@@ -108,21 +147,39 @@ export function NewUpdateModal({ open, editingUpdate = null, onClose, onSaved }:
       return;
     }
 
+    const parsedYear = Number(year);
+    const parsedWeek = Number(weekNumber);
+    const autoTitle =
+      title.trim() ||
+      stripHtml(issueHtml).trim().slice(0, 80) ||
+      stripHtml(resolutionHtml).trim().slice(0, 80) ||
+      'Calibration Update';
+    const weekLabel = parsedYear && parsedWeek ? `Week ${parsedWeek} · ${parsedYear}` : `Week ${weekNumber}`;
+
     setSaving(true);
     try {
-      const commonPayload = {
-        title: title.trim(),
+      const payload = {
+        title: autoTitle,
         category,
         effective_date: effectiveDate,
-        week_label: weekLabel.trim(),
-        previous_rule: prevRef.current?.innerHTML.trim() || '',
-        new_rule: newRule,
-        example_scenario: exRef.current?.innerHTML.trim() || '',
+        week_label: weekLabel,
+        year: Number.isFinite(parsedYear) && parsedYear > 0 ? parsedYear : null,
+        week_number: Number.isFinite(parsedWeek) && parsedWeek > 0 ? parsedWeek : null,
+        case_id: caseId.trim(),
+        marketplace: marketplace.trim().toUpperCase(),
+        tracking_id: trackingId.trim(),
+        issue_yoda: issueYoda.trim(),
+        comments: stripHtml(commentsHtml).trim() ? commentsHtml : '',
+        resolution_yoda: resolutionYoda.trim(),
+        uow_id: uowId.trim(),
+        previous_rule: issueHtml,
+        new_rule: resolutionHtml,
+        example_scenario: editingUpdate?.example_scenario || '',
       };
 
       const { update } = editingUpdate
-        ? await api.updateCalibration(editingUpdate.id, commonPayload)
-        : await api.createUpdate({ ...commonPayload, recipient_ids: selectedIds });
+        ? await api.updateCalibration(editingUpdate.id, payload)
+        : await api.createUpdate({ ...payload, recipient_ids: selectedIds });
 
       onSaved(update, isEdit);
       onClose();
@@ -135,45 +192,129 @@ export function NewUpdateModal({ open, editingUpdate = null, onClose, onSaved }:
 
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center p-4" style={{ background: 'rgba(34,37,42,0.35)', backdropFilter: 'blur(2px)' }}>
-      <div className="w-full max-w-2xl max-h-[90vh] rounded-2xl border shadow-xl flex flex-col overflow-hidden" style={{ background: 'var(--bg-elevated)', borderColor: 'var(--border-subtle)' }}>
+      <div className="w-full max-w-3xl max-h-[92vh] rounded-2xl border shadow-xl flex flex-col overflow-hidden" style={{ background: 'var(--bg-elevated)', borderColor: 'var(--border-subtle)' }}>
         <div className="px-5 py-4 border-b flex items-center justify-between" style={{ borderColor: 'var(--border-subtle)' }}>
           <div>
             <h2 className="text-sm font-semibold">
-              {isEdit ? 'Edit Calibration / SOP Update' : 'Publish Calibration / SOP Update'}
+              {isEdit ? 'Edit Calibration Entry' : 'Publish Calibration Entry'}
             </h2>
-            {isEdit && (
-              <p className="text-[11px] mt-0.5" style={{ color: 'var(--text-muted)' }}>
-                Existing recipients and acknowledgments will be kept intact.
-              </p>
-            )}
+            <p className="text-[11px] mt-0.5 flex items-center gap-1" style={{ color: 'var(--text-muted)' }}>
+              <Lock className="w-3 h-3" />
+              Case ID, Tracking ID, UOW ID, and all links are automatically blurred until clicked.
+            </p>
           </div>
           <button onClick={onClose} className="text-xs px-2 py-1 rounded hover:bg-[#f5f5f2]" style={{ color: 'var(--text-secondary)' }}>Close</button>
         </div>
 
         <form onSubmit={handleSubmit} className="flex-1 overflow-y-auto p-5 space-y-4">
-          <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
-            <div className="md:col-span-2">
-              <label className="block text-xs font-medium mb-1" style={{ color: 'var(--text-secondary)' }}>Title</label>
-              <input value={title} onChange={(e) => setTitle(e.target.value)} required placeholder="e.g., Missing Proof of Return on High-Value Claims" className="w-full rounded-lg border px-3 py-2 text-xs outline-none focus:border-[#3b4a54]" style={{ borderColor: 'var(--border-strong)' }} />
+          {/* Excel Metadata Row: Year, Week, MarketPlace, Category, Effective Date */}
+          <div className="grid grid-cols-2 md:grid-cols-5 gap-2.5">
+            <div>
+              <label className="block text-[11px] font-medium mb-1" style={{ color: 'var(--text-secondary)' }}>Year *</label>
+              <input
+                type="number"
+                required
+                min={2020}
+                max={2100}
+                value={year}
+                onChange={(e) => setYear(e.target.value)}
+                className="w-full rounded-lg border px-2.5 py-1.5 text-xs font-mono outline-none focus:border-[#3b4a54]"
+                style={{ borderColor: 'var(--border-strong)' }}
+              />
             </div>
             <div>
-              <label className="block text-xs font-medium mb-1" style={{ color: 'var(--text-secondary)' }}>Category</label>
-              <select value={category} onChange={(e) => setCategory(e.target.value as UpdateCategory)} className="w-full rounded-lg border px-3 py-2 text-xs outline-none" style={{ borderColor: 'var(--border-strong)' }}>
+              <label className="block text-[11px] font-medium mb-1" style={{ color: 'var(--text-secondary)' }}>Week # *</label>
+              <input
+                type="number"
+                required
+                min={1}
+                max={53}
+                value={weekNumber}
+                onChange={(e) => setWeekNumber(e.target.value)}
+                className="w-full rounded-lg border px-2.5 py-1.5 text-xs font-mono outline-none focus:border-[#3b4a54]"
+                style={{ borderColor: 'var(--border-strong)' }}
+              />
+            </div>
+            <div>
+              <label className="block text-[11px] font-medium mb-1" style={{ color: 'var(--text-secondary)' }}>MarketPlace *</label>
+              <input
+                list="marketplace-options"
+                required
+                value={marketplace}
+                onChange={(e) => setMarketplace(e.target.value.toUpperCase())}
+                placeholder="US, UK…"
+                className="w-full rounded-lg border px-2.5 py-1.5 text-xs font-semibold uppercase outline-none focus:border-[#3b4a54]"
+                style={{ borderColor: 'var(--border-strong)' }}
+              />
+              <datalist id="marketplace-options">
+                {MARKETPLACES.map((mp) => (
+                  <option key={mp} value={mp} />
+                ))}
+              </datalist>
+            </div>
+            <div>
+              <label className="block text-[11px] font-medium mb-1" style={{ color: 'var(--text-secondary)' }}>Category</label>
+              <select value={category} onChange={(e) => setCategory(e.target.value as UpdateCategory)} className="w-full rounded-lg border px-2 py-1.5 text-xs outline-none" style={{ borderColor: 'var(--border-strong)' }}>
                 <option value="calibration">Calibration</option>
                 <option value="sop_change">SOP Change</option>
                 <option value="edge_case">Edge Case</option>
               </select>
             </div>
-            <div>
-              <label className="block text-xs font-medium mb-1" style={{ color: 'var(--text-secondary)' }}>Effective Date</label>
-              <input type="date" value={effectiveDate} onChange={(e) => setEffectiveDate(e.target.value)} required className="w-full rounded-lg border px-3 py-2 text-xs outline-none" style={{ borderColor: 'var(--border-strong)' }} />
-            </div>
-            <div className="md:col-span-2">
-              <label className="block text-xs font-medium mb-1" style={{ color: 'var(--text-secondary)' }}>Week Label</label>
-              <input value={weekLabel} onChange={(e) => setWeekLabel(e.target.value)} required placeholder="e.g., Week 52 · Dec 21 – Dec 27, 2026" className="w-full rounded-lg border px-3 py-2 text-xs outline-none" style={{ borderColor: 'var(--border-strong)' }} />
+            <div className="col-span-2 md:col-span-1">
+              <label className="block text-[11px] font-medium mb-1" style={{ color: 'var(--text-secondary)' }}>Effective Date *</label>
+              <input type="date" value={effectiveDate} onChange={(e) => handleEffectiveDateChange(e.target.value)} required className="w-full rounded-lg border px-2 py-1.5 text-xs outline-none" style={{ borderColor: 'var(--border-strong)' }} />
             </div>
           </div>
 
+          {/* Protected Reference IDs */}
+          <div className="rounded-xl border p-3 grid grid-cols-1 md:grid-cols-3 gap-2.5" style={{ background: 'var(--bg-surface)', borderColor: 'var(--border-subtle)' }}>
+            <div>
+              <label className="block text-[11px] font-medium mb-1" style={{ color: 'var(--text-secondary)' }}>Case ID (auto-blurred)</label>
+              <input
+                value={caseId}
+                onChange={(e) => setCaseId(e.target.value)}
+                placeholder="e.g., 24277450251 or NA"
+                className="w-full rounded-lg border px-2.5 py-1.5 text-xs font-mono outline-none focus:border-[#3b4a54]"
+                style={{ background: 'var(--bg-elevated)', borderColor: 'var(--border-strong)' }}
+              />
+            </div>
+            <div>
+              <label className="block text-[11px] font-medium mb-1" style={{ color: 'var(--text-secondary)' }}>Tracking ID (auto-blurred)</label>
+              <input
+                value={trackingId}
+                onChange={(e) => setTrackingId(e.target.value)}
+                placeholder="e.g., H071QA0000828512 or NA"
+                className="w-full rounded-lg border px-2.5 py-1.5 text-xs font-mono outline-none focus:border-[#3b4a54]"
+                style={{ background: 'var(--bg-elevated)', borderColor: 'var(--border-strong)' }}
+              />
+            </div>
+            <div>
+              <label className="block text-[11px] font-medium mb-1" style={{ color: 'var(--text-secondary)' }}>UOW ID (auto-blurred)</label>
+              <input
+                value={uowId}
+                onChange={(e) => setUowId(e.target.value)}
+                placeholder="e.g., BfEZNH9UOLCXmzQuDFJTHQ"
+                className="w-full rounded-lg border px-2.5 py-1.5 text-xs font-mono outline-none focus:border-[#3b4a54]"
+                style={{ background: 'var(--bg-elevated)', borderColor: 'var(--border-strong)' }}
+              />
+            </div>
+          </div>
+
+          {/* Short Title */}
+          <div>
+            <label className="block text-[11px] font-medium mb-1" style={{ color: 'var(--text-secondary)' }}>
+              Title <span className="font-normal" style={{ color: 'var(--text-muted)' }}>(optional — auto-filled from Issue if blank)</span>
+            </label>
+            <input
+              value={title}
+              onChange={(e) => setTitle(e.target.value)}
+              placeholder="e.g., Vacuum Cleaner Missing Main Unit — DIFF vs NOTR"
+              className="w-full rounded-lg border px-3 py-1.5 text-xs outline-none focus:border-[#3b4a54]"
+              style={{ borderColor: 'var(--border-strong)' }}
+            />
+          </div>
+
+          {/* Rich Text Toolbar */}
           <div className="flex flex-wrap items-center gap-1 p-1.5 rounded-lg border" style={{ background: 'var(--bg-surface)', borderColor: 'var(--border-subtle)' }}>
             {[
               { label: 'B', cls: 'font-bold', cmd: 'bold' },
@@ -196,19 +337,39 @@ export function NewUpdateModal({ open, editingUpdate = null, onClose, onSaved }:
             <button type="button" onMouseDown={(e) => e.preventDefault()} onClick={() => exec('removeFormat')} className="px-2 py-1 text-xs rounded hover:bg-[#e5e4df] ml-auto" style={{ color: 'var(--text-muted)' }}>Clear</button>
           </div>
 
-          <div>
-            <label className="block text-xs font-medium mb-1" style={{ color: 'var(--accent-clay)' }}>Previous Rule (optional)</label>
-            <div ref={prevRef} contentEditable data-placeholder="What was the old rule?" className="editor-surface rich-content rounded-lg border px-3 py-2 text-xs" style={{ borderColor: 'var(--border-strong)', background: 'var(--bg-surface)' }} />
-          </div>
-          <div>
-            <label className="block text-xs font-medium mb-1" style={{ color: 'var(--accent-sage)' }}>New Rule *</label>
-            <div ref={newRef} contentEditable data-placeholder="Write the updated calibration or SOP rule…" className="editor-surface rich-content rounded-lg border px-3 py-2 text-xs" style={{ borderColor: 'var(--border-strong)', background: 'var(--bg-surface)' }} />
-          </div>
-          <div>
-            <label className="block text-xs font-medium mb-1" style={{ color: 'var(--text-secondary)' }}>Example Scenario (optional)</label>
-            <div ref={exRef} contentEditable data-placeholder="Add a concrete scenario and expected decision…" className="editor-surface rich-content rounded-lg border px-3 py-2 text-xs" style={{ borderColor: 'var(--border-strong)', background: 'var(--bg-surface)' }} />
+          {/* Issue + Issue YODA Link */}
+          <div className="space-y-2">
+            <label className="block text-xs font-semibold" style={{ color: 'var(--accent-clay)' }}>Issue</label>
+            <div ref={issueRef} contentEditable data-placeholder="Paste the case issue or question…" className="editor-surface rich-content rounded-lg border px-3 py-2 text-xs" style={{ borderColor: 'var(--border-strong)', background: 'var(--bg-surface)' }} />
+            <input
+              value={issueYoda}
+              onChange={(e) => setIssueYoda(e.target.value)}
+              placeholder="YODA Link for Issue (auto-blurred, optional or NA)"
+              className="w-full rounded-lg border px-3 py-1.5 text-xs font-mono outline-none focus:border-[#3b4a54]"
+              style={{ borderColor: 'var(--border-subtle)', background: 'var(--bg-surface)' }}
+            />
           </div>
 
+          {/* Comments */}
+          <div>
+            <label className="block text-xs font-semibold mb-1" style={{ color: 'var(--text-secondary)' }}>Comments (optional)</label>
+            <div ref={commentsRef} contentEditable data-placeholder="Any extra context or leave blank / NA…" className="editor-surface rich-content rounded-lg border px-3 py-2 text-xs" style={{ borderColor: 'var(--border-strong)', background: 'var(--bg-surface)', minHeight: '64px' }} />
+          </div>
+
+          {/* Resolution + Resolution Yoda Link */}
+          <div className="space-y-2">
+            <label className="block text-xs font-semibold" style={{ color: 'var(--accent-sage)' }}>Resolution *</label>
+            <div ref={resolutionRef} contentEditable data-placeholder="Write the calibrated resolution…" className="editor-surface rich-content rounded-lg border px-3 py-2 text-xs" style={{ borderColor: 'var(--border-strong)', background: 'var(--bg-surface)' }} />
+            <input
+              value={resolutionYoda}
+              onChange={(e) => setResolutionYoda(e.target.value)}
+              placeholder="Yoda Link for Resolution (auto-blurred, optional or NA)"
+              className="w-full rounded-lg border px-3 py-1.5 text-xs font-mono outline-none focus:border-[#3b4a54]"
+              style={{ borderColor: 'var(--border-subtle)', background: 'var(--bg-surface)' }}
+            />
+          </div>
+
+          {/* Recipients (Create mode only) */}
           {!isEdit && (
             <div className="rounded-xl border p-3.5 space-y-2.5" style={{ background: 'var(--bg-surface)', borderColor: 'var(--border-subtle)' }}>
               <div className="flex items-center justify-between gap-2 flex-wrap">
@@ -218,17 +379,15 @@ export function NewUpdateModal({ open, editingUpdate = null, onClose, onSaved }:
                   </div>
                   <p className="text-[11px]" style={{ color: 'var(--text-muted)' }}>Only selected agents will see this calibration update.</p>
                 </div>
-                <div className="flex items-center gap-1.5">
-                  <button
-                    type="button"
-                    onClick={handleSelectAllToggle}
-                    disabled={agents.length === 0}
-                    className="rounded-lg border px-2.5 py-1 text-[11px] font-medium transition hover:bg-[#e5e4df] disabled:opacity-50"
-                    style={{ borderColor: 'var(--border-strong)', background: 'var(--bg-elevated)', color: 'var(--text-primary)' }}
-                  >
-                    {allSelected ? 'Deselect All' : 'Select All'}
-                  </button>
-                </div>
+                <button
+                  type="button"
+                  onClick={handleSelectAllToggle}
+                  disabled={agents.length === 0}
+                  className="rounded-lg border px-2.5 py-1 text-[11px] font-medium transition hover:bg-[#e5e4df] disabled:opacity-50"
+                  style={{ borderColor: 'var(--border-strong)', background: 'var(--bg-elevated)', color: 'var(--text-primary)' }}
+                >
+                  {allSelected ? 'Deselect All' : 'Select All'}
+                </button>
               </div>
 
               {agents.length > 4 && (
@@ -292,7 +451,7 @@ export function NewUpdateModal({ open, editingUpdate = null, onClose, onSaved }:
           <div className="flex justify-end gap-2 pt-2 border-t" style={{ borderColor: 'var(--border-subtle)' }}>
             <button type="button" onClick={onClose} className="rounded-lg border px-3.5 py-2 text-xs font-medium" style={{ borderColor: 'var(--border-strong)', color: 'var(--text-secondary)' }}>Cancel</button>
             <button type="submit" disabled={saving} className="rounded-lg px-4 py-2 text-xs font-medium text-white disabled:opacity-60" style={{ background: 'var(--accent-slate)' }}>
-              {saving ? (isEdit ? 'Saving…' : 'Publishing…') : (isEdit ? 'Save Changes' : 'Publish Update')}
+              {saving ? (isEdit ? 'Saving…' : 'Publishing…') : (isEdit ? 'Save Changes' : 'Publish Calibration')}
             </button>
           </div>
         </form>
