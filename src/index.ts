@@ -234,7 +234,7 @@ app.get('/api/updates', requireAuth, async (c) => {
         COALESCE(u.week_number, EXTRACT(WEEK FROM u.effective_date)::int) DESC,
         u.effective_date DESC,
         u.created_at DESC
-      LIMIT 100
+      LIMIT 1000
     `;
 
     return c.json({ updates: rows });
