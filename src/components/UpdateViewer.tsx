@@ -177,7 +177,7 @@ export function UpdateViewer({ update, search, baseRole, ackData, onAcknowledge,
             </div>
 
             <h1
-              className="text-xl font-semibold tracking-tight"
+              className={`${update.title.length > 110 ? 'text-base leading-snug' : 'text-xl'} font-semibold tracking-tight break-words`}
               dangerouslySetInnerHTML={{ __html: highlightHtml(escapeHtml(update.title), search) }}
             />
           </div>

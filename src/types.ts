@@ -32,6 +32,14 @@ export interface RoleOption {
   user_count: number;
 }
 
+export interface PaginationInfo {
+  page: number;
+  limit: number;
+  total: number;
+  total_pages: number;
+  has_more: boolean;
+}
+
 export interface CalibrationUpdate {
   id: string;
   title: string;

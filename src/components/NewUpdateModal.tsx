@@ -151,8 +151,8 @@ export function NewUpdateModal({ open, editingUpdate = null, onClose, onSaved }:
     const parsedWeek = Number(weekNumber);
     const autoTitle =
       title.trim() ||
-      stripHtml(issueHtml).trim().slice(0, 80) ||
-      stripHtml(resolutionHtml).trim().slice(0, 80) ||
+      stripHtml(issueHtml).replace(/https?:\/\/[^\s<>"')]+/gi, '[hidden link]').replace(/\s+/g, ' ').trim() ||
+      stripHtml(resolutionHtml).replace(/https?:\/\/[^\s<>"')]+/gi, '[hidden link]').replace(/\s+/g, ' ').trim() ||
       'Calibration Update';
     const weekLabel = parsedYear && parsedWeek ? `Week ${parsedWeek} · ${parsedYear}` : `Week ${weekNumber}`;
 

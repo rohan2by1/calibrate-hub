@@ -3,6 +3,7 @@ import type {
   BaseRole,
   CalibrationUpdate,
   ManagedUser,
+  PaginationInfo,
   RoleOption,
   TeamAckMember,
   TeamOption,
@@ -29,11 +30,15 @@ export const api = {
       body: JSON.stringify({ email, password }),
     }),
   logout: () => request<{ ok: boolean }>('/api/auth/logout', { method: 'POST' }),
-  getUpdates: (q: string, category: string) => {
+  getUpdates: (q: string, category: string, page = 1, limit = 20) => {
     const qs = new URLSearchParams();
     if (q) qs.set('q', q);
     if (category !== 'all') qs.set('category', category);
-    return request<{ updates: CalibrationUpdate[] }>(`/api/updates?${qs.toString()}`);
+    qs.set('page', String(page));
+    qs.set('limit', String(limit));
+    return request<{ updates: CalibrationUpdate[]; pagination: PaginationInfo }>(
+      `/api/updates?${qs.toString()}`
+    );
   },
   createUpdate: (payload: {
     title: string;

@@ -1,6 +1,6 @@
-import { useEffect, useState } from 'react';
+import { useCallback, useEffect, useState } from 'react';
 import { api } from './lib/api';
-import type { AckResponse, CalibrationUpdate, User } from './types';
+import type { AckResponse, CalibrationUpdate, PaginationInfo, User } from './types';
 import { LoginView } from './components/LoginView';
 import { TopBar } from './components/TopBar';
 import { UpdatesSidebar } from './components/UpdatesSidebar';
@@ -9,6 +9,16 @@ import { CompliancePanel } from './components/CompliancePanel';
 import { NewUpdateModal } from './components/NewUpdateModal';
 import { TeamModal } from './components/TeamModal';
 
+const PAGE_SIZE = 20;
+
+const EMPTY_PAGINATION: PaginationInfo = {
+  page: 1,
+  limit: PAGE_SIZE,
+  total: 0,
+  total_pages: 1,
+  has_more: false,
+};
+
 export default function App() {
   const [user, setUser] = useState<User | null>(null);
   const [checkingAuth, setCheckingAuth] = useState(true);
@@ -16,6 +26,10 @@ export default function App() {
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [search, setSearch] = useState('');
   const [category, setCategory] = useState('all');
+  const [pagination, setPagination] = useState<PaginationInfo>(EMPTY_PAGINATION);
+  const [startPage, setStartPage] = useState(1);
+  const [loadingUpdates, setLoadingUpdates] = useState(false);
+  const [loadingMore, setLoadingMore] = useState(false);
   const [ackData, setAckData] = useState<AckResponse | null>(null);
   const [modalOpen, setModalOpen] = useState(false);
   const [editingUpdate, setEditingUpdate] = useState<CalibrationUpdate | null>(null);
@@ -28,18 +42,47 @@ export default function App() {
       .finally(() => setCheckingAuth(false));
   }, []);
 
+  const fetchPage = useCallback(
+    async (pageNum: number, mode: 'replace' | 'append', q: string, cat: string) => {
+      if (mode === 'append') {
+        setLoadingMore(true);
+      } else {
+        setLoadingUpdates(true);
+      }
+      try {
+        const res = await api.getUpdates(q, cat, pageNum, PAGE_SIZE);
+        setPagination(res.pagination);
+        if (mode === 'append') {
+          setUpdates((prev) => {
+            const seen = new Set(prev.map((u) => u.id));
+            return [...prev, ...res.updates.filter((u) => !seen.has(u.id))];
+          });
+        } else {
+          setStartPage(pageNum);
+          setUpdates(res.updates);
+          setSelectedId((prev) =>
+            res.updates.some((u) => u.id === prev) ? prev : res.updates[0]?.id ?? null
+          );
+        }
+      } finally {
+        if (mode === 'append') {
+          setLoadingMore(false);
+        } else {
+          setLoadingUpdates(false);
+        }
+      }
+    },
+    []
+  );
+
+  // Fetch page 1 whenever user, search, or category changes
   useEffect(() => {
     if (!user) return;
     const t = setTimeout(() => {
-      api.getUpdates(search, category).then((res) => {
-        setUpdates(res.updates);
-        setSelectedId((prev) =>
-          res.updates.some((u) => u.id === prev) ? prev : res.updates[0]?.id ?? null
-        );
-      });
+      fetchPage(1, 'replace', search, category);
     }, 200);
     return () => clearTimeout(t);
-  }, [user, search, category]);
+  }, [user, search, category, fetchPage]);
 
   useEffect(() => {
     if (!user || !selectedId) {
@@ -48,6 +91,19 @@ export default function App() {
     }
     api.getAcknowledgments(selectedId).then(setAckData);
   }, [user, selectedId]);
+
+  const handleLoadMore = useCallback(() => {
+    if (!user || loadingMore || loadingUpdates || !pagination.has_more) return;
+    fetchPage(pagination.page + 1, 'append', search, category);
+  }, [user, loadingMore, loadingUpdates, pagination.has_more, pagination.page, search, category, fetchPage]);
+
+  const handleGoToPage = useCallback(
+    (targetPage: number) => {
+      if (!user || loadingUpdates) return;
+      fetchPage(targetPage, 'replace', search, category);
+    },
+    [user, loadingUpdates, search, category, fetchPage]
+  );
 
   if (checkingAuth) {
     return <div className="h-screen flex items-center justify-center text-xs" style={{ color: 'var(--text-muted)' }}>Loading…</div>;
@@ -82,6 +138,11 @@ export default function App() {
 
   async function handleDeleteUpdate(updateId: string) {
     await api.deleteUpdate(updateId);
+    setPagination((prev) => ({
+      ...prev,
+      total: Math.max(0, prev.total - 1),
+      total_pages: Math.max(1, Math.ceil(Math.max(0, prev.total - 1) / prev.limit)),
+    }));
     setUpdates((prev) => {
       const next = prev.filter((u) => u.id !== updateId);
       setSelectedId((curr) => (curr === updateId ? next[0]?.id ?? null : curr));
@@ -113,6 +174,8 @@ export default function App() {
     await api.logout().catch(() => {});
     setUser(null);
     setUpdates([]);
+    setPagination(EMPTY_PAGINATION);
+    setStartPage(1);
     setSelectedId(null);
     setTeamModalOpen(false);
   }
@@ -134,9 +197,15 @@ export default function App() {
           selectedId={selectedId}
           search={search}
           category={category}
+          pagination={pagination}
+          startPage={startPage}
+          loading={loadingUpdates}
+          loadingMore={loadingMore}
           onSearchChange={setSearch}
           onCategoryChange={setCategory}
           onSelect={setSelectedId}
+          onLoadMore={handleLoadMore}
+          onGoToPage={handleGoToPage}
         />
         <UpdateViewer
           update={selectedUpdate}
@@ -172,6 +241,11 @@ export default function App() {
             setUpdates((prev) => prev.map((item) => (item.id === u.id ? u : item)));
           } else {
             setUpdates((prev) => [u, ...prev]);
+            setPagination((prev) => ({
+              ...prev,
+              total: prev.total + 1,
+              total_pages: Math.max(1, Math.ceil((prev.total + 1) / prev.limit)),
+            }));
           }
           setSelectedId(u.id);
         }}

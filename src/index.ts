@@ -187,17 +187,54 @@ app.post('/api/auth/logout', (c) => {
 // UPDATES & SEARCH ROUTES
 // ------------------------------------------------------------------
 
-// List updates with optional partial word/sentence search & category filter
+// List updates with server-side pagination, search & category filter
 // Agents (by base_role) ONLY see updates assigned to them in update_recipients
 app.get('/api/updates', requireAuth, async (c) => {
     const user = c.get('user');
     const q = (c.req.query('q') || '').trim();
     const category = (c.req.query('category') || 'all').trim();
+    const rawPage = Number(c.req.query('page') || 1);
+    const rawLimit = Number(c.req.query('limit') || 20);
+    const page = Number.isFinite(rawPage) && rawPage >= 1 ? Math.floor(rawPage) : 1;
+    const limit = Number.isFinite(rawLimit) ? Math.min(Math.max(Math.floor(rawLimit), 1), 100) : 20;
+    const offset = (page - 1) * limit;
+
     const sql = neon(c.env.DATABASE_URL);
 
     const hasQuery = q.length > 0;
     const hasCategory = category !== 'all';
     const isAgent = user.base_role === 'agent';
+
+    const countRows = await sql`
+      SELECT COUNT(*)::int AS total
+      FROM updates u
+      WHERE
+        (
+          ${!isAgent}
+          OR EXISTS (
+            SELECT 1 FROM update_recipients r
+            WHERE r.update_id = u.id AND r.user_id = ${user.id}
+          )
+        )
+        AND (${!hasCategory} OR u.category = ${category})
+        AND (
+          ${!hasQuery}
+          OR u.title ILIKE ${'%' + q + '%'}
+          OR u.previous_rule ILIKE ${'%' + q + '%'}
+          OR u.new_rule ILIKE ${'%' + q + '%'}
+          OR u.comments ILIKE ${'%' + q + '%'}
+          OR u.marketplace ILIKE ${'%' + q + '%'}
+          OR u.case_id ILIKE ${'%' + q + '%'}
+          OR u.tracking_id ILIKE ${'%' + q + '%'}
+          OR u.uow_id ILIKE ${'%' + q + '%'}
+          OR u.week_label ILIKE ${'%' + q + '%'}
+          OR u.example_scenario ILIKE ${'%' + q + '%'}
+          OR similarity(u.new_rule, ${q}) > 0.15
+        )
+    `;
+
+    const total = countRows[0]?.total ?? 0;
+    const totalPages = Math.max(1, Math.ceil(total / limit));
 
     const rows = await sql`
       SELECT id, title, category, week_label, effective_date,
@@ -234,10 +271,20 @@ app.get('/api/updates', requireAuth, async (c) => {
         COALESCE(u.week_number, EXTRACT(WEEK FROM u.effective_date)::int) DESC,
         u.effective_date DESC,
         u.created_at DESC
-      LIMIT 1000
+      LIMIT ${limit}
+      OFFSET ${offset}
     `;
 
-    return c.json({ updates: rows });
+    return c.json({
+        updates: rows,
+        pagination: {
+            page,
+            limit,
+            total,
+            total_pages: totalPages,
+            has_more: page < totalPages,
+        },
+    });
 });
 
 // List agent-level users for recipient selection (QA, Manager, Admin — no passwords exposed)
